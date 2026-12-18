@@ -671,6 +671,8 @@ public final class Reports {
         o.addProperty("lastLogin", p.lastLogin);
         o.addProperty("lastLogout", p.lastLogout);
         o.addProperty("lastSeen", p.lastSeen);
+        o.addProperty("firstSeenEstimated", p.firstSeenEstimated);
+        o.addProperty("lastSeenEstimated", p.lastSeenEstimated);
         o.addProperty("preexisting", p.preexisting);
         o.addProperty("source", p.source);
         o.addProperty("connections", p.connections);
@@ -754,6 +756,7 @@ public final class Reports {
             e.addProperty("uuid", p.uuid);
             e.addProperty("online", p.online);
             e.addProperty("lastSeen", p.lastSeen);
+            e.addProperty("lastSeenEstimated", p.lastSeenEstimated);
             e.addProperty("source", p.source);
             arr.add(e);
             counts.merge(a.status.label, 1, Integer::sum);

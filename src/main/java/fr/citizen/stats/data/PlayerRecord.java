@@ -12,6 +12,9 @@ public final class PlayerRecord {
     public long lastLogout;
     /** Dernière activité connue (connexion, présence ou déconnexion). */
     public long lastSeen;
+    /** Dates retrouvées dans les fichiers de Minecraft pour un joueur antérieur au mod (et non vues en direct). */
+    public boolean firstSeenEstimated;
+    public boolean lastSeenEstimated;
     /** Joueur connu avant l'installation du mod (whitelist ou statistiques vanilla existantes). */
     public boolean preexisting;
     /** Origine de l'entrée : "connexion", "whitelist" ou "statistiques". */

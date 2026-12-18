@@ -47,7 +47,9 @@ Les données privées (connexions, absences, sessions) ne sont jamais montrées 
 
 ## Reconnexion, whitelist et crash
 - Chaque joueur est identifié par son **UUID** : il retrouve son profil à chaque connexion, sans doublon.
-- Au démarrage, la whitelist est **lue** (jamais modifiée) : chaque joueur autorisé reçoit son profil sans avoir à se reconnecter. Les anciens joueurs ayant déjà des statistiques Minecraft sont aussi retrouvés.
+- Au démarrage, la whitelist est **lue** (jamais modifiée) : chaque joueur autorisé reçoit son profil sans avoir à se reconnecter. Les anciens joueurs ayant déjà des statistiques Minecraft sont aussi retrouvés (pseudos via `usercache.json`).
+- La whitelist est surveillée en continu : un joueur ajouté pendant que le serveur tourne (à la main ou par Citizen Discord) apparaît dans la minute.
+- Pour les joueurs connus avant l'installation, les dates sont retrouvées dans les fichiers de Minecraft : **dernière connexion** = date d'enregistrement de `playerdata/<uuid>.dat` (écrit à chaque déconnexion), **première trace** = plus ancien progrès horodaté (`advancements/<uuid>.json`). Elles sont signalées comme « retrouvées » sur le site. Le détail jour par jour avant l'installation n'existe pas et n'est pas inventé.
 - Un battement est écrit chaque minute : après un crash, les sessions ouvertes sont fermées à l'heure du dernier battement.
 
 ## Données (dans le monde : `world/citizenstats/`)

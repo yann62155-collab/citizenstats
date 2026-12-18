@@ -413,8 +413,8 @@ function privateBlocks(p, staff) {
   const absent = p.online ? "connecté en ce moment" : a.msSinceLast < 0 ? "jamais vu depuis l'installation" : dur(a.msSinceLast);
   let html = parch("Informations générales", `<div class="tiles">
       ${tile("Statut", badge(a.status, a.statusCss))}
-      ${tile("Première connexion", p.firstSeen ? when(p.firstSeen) : (p.preexisting ? "avant le registre" : "—"))}
-      ${tile("Dernière connexion", p.online ? "en jeu" : when(p.lastLogin))}
+      ${tile("Première connexion", p.firstSeen ? when(p.firstSeen) : (p.preexisting ? "avant le registre" : "—"), p.firstSeenEstimated ? "première trace dans les fichiers Minecraft" : "")}
+      ${tile("Dernière connexion", p.online ? "en jeu" : p.lastSeenEstimated ? when(p.lastSeen) : when(p.lastLogin), p.lastSeenEstimated ? "retrouvée dans les fichiers Minecraft" : "")}
       ${tile("Connexions", num(p.connections), "depuis l'installation")}
       ${tile("Temps de jeu total", dur(p.playMs))}
       ${tile("7 derniers jours", dur(a.play7))}
@@ -464,11 +464,11 @@ async function pageStaff(sub, arg) {
   const list = o.players.filter(p => !staffFilter || p.status === staffFilter);
   list.sort((x, y) => (x.online === y.online ? 0 : x.online ? -1 : 1) || (x.msSinceLast < 0) - (y.msSinceLast < 0) || x.msSinceLast - y.msSinceLast);
   const rows = list.map(p => `<tr class="click" data-href="#/staff/joueur/${p.uuid}"><td>${esc(p.name)}</td><td>${badge(p.status, p.statusCss)}</td>
-    <td>${p.online ? "en jeu" : when(p.lastSeen)}</td><td class="n">${p.online ? "—" : p.msSinceLast >= 0 ? dur(p.msSinceLast) : "—"}</td>
+    <td>${p.online ? "en jeu" : when(p.lastSeen)}${p.lastSeenEstimated ? ` <span class="muted" title="retrouvée dans les fichiers Minecraft">*</span>` : ""}</td><td class="n">${p.online ? "—" : p.msSinceLast >= 0 ? dur(p.msSinceLast) : "—"}</td>
     <td class="n">${p.daysSinceLast >= 0 ? p.daysSinceLast : "—"}</td><td class="n">${p.activeDays7}</td><td class="n">${p.activeDays30}</td><td class="n">${p.inactiveDays30}</td>
     <td class="n">${dec(p.avgHoursPerWeek, 1)} h</td><td class="n">${dec(p.avgHoursPerMonth, 1)} h</td></tr>`).join("");
   setTimeout(() => app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); }));
-  return head("Suivi des absences (staff)") + `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée.</p>` +
+  return head("Suivi des absences (staff)") + `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée. Tous les joueurs de la whitelist sont listés ; * = dernière connexion retrouvée dans les fichiers Minecraft (avant l'installation du registre).</p>` +
     parch("Joueurs", `<div class="chips">${chips}</div><div class="scroll"><table><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th></tr>${rows}</table></div>`);
 }
 function cssOf(label) {

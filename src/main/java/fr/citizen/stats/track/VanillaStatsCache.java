@@ -68,5 +68,10 @@ public final class VanillaStatsCache {
         lastRefresh = System.currentTimeMillis();
     }
 
+    /** Tâche de fond sur le même thread que les lectures de statistiques. */
+    public void runAsync(Runnable r) {
+        if (!worker.isShutdown()) worker.execute(r);
+    }
+
     public void close() { worker.shutdownNow(); }
 }

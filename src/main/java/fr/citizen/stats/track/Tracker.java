@@ -28,9 +28,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Suivi des connexions, du temps de jeu et de la fréquentation (thread serveur). */
@@ -47,6 +50,7 @@ public final class Tracker {
     private long nextVanilla;
     private String currentDay;
     private int tickCounter;
+    private long whitelistMtime;
 
     public Tracker(MinecraftServer server, StatsStore store, VanillaStatsCache vanilla) {
         this.server = server;
@@ -76,6 +80,7 @@ public final class Tracker {
         } finally {
             store.lock.writeLock().unlock();
         }
+        backfillAsync(null);
         store.cleanupSessions();
         currentDay = Time.dayKey(now);
         nextSample = now + MINUTE;
@@ -132,6 +137,7 @@ public final class Tracker {
     private void importWhitelist(long now, boolean firstStart) {
         File file = server.getPlayerList().getWhiteList().getFile();
         if (file == null || !file.exists()) return;
+        whitelistMtime = file.lastModified();
         int added = 0;
         try {
             JsonElement root = JsonParser.parseString(Files.readString(file.toPath(), StandardCharsets.UTF_8));
@@ -191,7 +197,93 @@ public final class Tracker {
             CitizenStats.LOGGER.warn("Citizen Stats : import des anciens joueurs impossible", e);
         }
         if (added > 0) CitizenStats.LOGGER.info("Citizen Stats : {} ancien(s) joueur(s) retrouvé(s) via leurs statistiques", added);
+        fillMissingNames();
         if (firstStart) CitizenStats.LOGGER.info("Citizen Stats : premier démarrage, début du suivi de fréquentation");
+    }
+
+    /** Pseudos manquants : lus dans usercache.json (cache des profils de Minecraft). */
+    private void fillMissingNames() {
+        boolean missing = false;
+        for (PlayerRecord p : store.players()) if (p.name.isEmpty()) { missing = true; break; }
+        if (!missing) return;
+        Path cache = Path.of("usercache.json");
+        if (!Files.exists(cache)) return;
+        try {
+            JsonElement root = JsonParser.parseString(Files.readString(cache, StandardCharsets.UTF_8));
+            if (!root.isJsonArray()) return;
+            for (JsonElement el : root.getAsJsonArray()) {
+                if (!el.isJsonObject()) continue;
+                JsonObject o = el.getAsJsonObject();
+                if (!o.has("uuid") || !o.has("name")) continue;
+                PlayerRecord p = store.player(o.get("uuid").getAsString());
+                if (p != null && p.name.isEmpty()) p.name = o.get("name").getAsString();
+            }
+        } catch (Exception e) {
+            CitizenStats.LOGGER.debug("Citizen Stats : usercache.json illisible");
+        }
+    }
+
+    /** Whitelist modifiée pendant que le serveur tourne (ajout manuel, Citizen Discord...) : nouveaux profils créés aussitôt. */
+    private void checkWhitelist(long now) {
+        File file = server.getPlayerList().getWhiteList().getFile();
+        if (file == null || !file.exists() || file.lastModified() == whitelistMtime) return;
+        store.lock.writeLock().lock();
+        try {
+            importWhitelist(now, false);
+            fillMissingNames();
+        } finally {
+            store.lock.writeLock().unlock();
+        }
+        backfillAsync(null);
+    }
+
+    /**
+     * Joueurs jamais vus en direct par le mod : dates retrouvées dans les fichiers de Minecraft,
+     * lues en arrière-plan puis appliquées sous verrou.
+     */
+    private void backfillAsync(Set<String> only) {
+        List<String> todo = new ArrayList<>();
+        store.lock.readLock().lock();
+        try {
+            for (PlayerRecord p : store.players()) {
+                if (p.online || (p.firstSeen > 0 && p.lastSeen > 0)) continue;
+                if (only == null || only.contains(p.uuid)) todo.add(p.uuid);
+            }
+        } finally {
+            store.lock.readLock().unlock();
+        }
+        if (todo.isEmpty()) return;
+        Path playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path stats = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path adv = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        vanilla.runAsync(() -> {
+            Map<String, long[]> found = Backfill.compute(todo, playerData, stats, adv);
+            if (found.isEmpty()) return;
+            int n = 0;
+            store.lock.writeLock().lock();
+            try {
+                for (Map.Entry<String, long[]> e : found.entrySet()) {
+                    PlayerRecord p = store.player(e.getKey());
+                    if (p == null || p.online) continue;
+                    long first = e.getValue()[0], last = e.getValue()[1];
+                    if (p.lastSeen <= 0 && last > 0) {
+                        p.lastSeen = last;
+                        p.lastLogout = last;
+                        p.lastSeenEstimated = true;
+                        n++;
+                    }
+                    if (p.firstSeen <= 0 && first > 0) {
+                        p.firstSeen = first;
+                        p.firstSeenEstimated = true;
+                    }
+                    p.preexisting = true;
+                }
+            } finally {
+                store.lock.writeLock().unlock();
+            }
+            if (n > 0) CitizenStats.LOGGER.info("Citizen Stats : dates de connexion retrouvées pour {} ancien(s) joueur(s)", n);
+            store.saveAsync();
+        });
     }
 
     // ------------------------------------------------------------------ événements
@@ -212,6 +304,7 @@ public final class Tracker {
                 if (!r.preexisting) day.newPlayers++;
             }
             r.connections++;
+            r.lastSeenEstimated = false;
             r.lastLogin = now;
             r.lastSeen = now;
             r.online = true;
@@ -270,6 +363,7 @@ public final class Tracker {
         tickCounter = 0;
         long now = System.currentTimeMillis();
         if (now >= nextSample) {
+            checkWhitelist(now);
             sample(now);
             nextSample = now + MINUTE;
         }
