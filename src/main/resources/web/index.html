@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registre de Citizen – Statistiques</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="crest">
+    <span class="orn">❦</span>
+    <div>
+      <h1>Registre de Citizen</h1>
+      <p class="sub">Chroniques de la fréquentation du royaume</p>
+    </div>
+    <span class="orn flip">❦</span>
+  </div>
+  <div class="who" id="who"></div>
+  <button class="burger" id="burger" aria-label="Menu">☰</button>
+  <nav id="nav">
+    <a href="#/serveur" data-r="serveur">Le royaume</a>
+    <a href="#/classements" data-r="classements">Classements</a>
+    <a href="#/calendrier" data-r="calendrier">Calendrier</a>
+    <a href="#/semaine" data-r="semaine">Semaine</a>
+    <a href="#/mois" data-r="mois">Mois</a>
+    <a href="#/comparer" data-r="comparer">Comparer</a>
+    <a href="#/annee" data-r="annee">Année</a>
+    <a href="#/heures" data-r="heures">Heures de pointe</a>
+    <a href="#/joueur" data-r="joueur">Joueurs</a>
+    <a href="#/moi" data-r="moi">Mon registre</a>
+    <a href="#/staff" data-r="staff">Staff</a>
+  </nav>
+</header>
+<main id="app"><div class="loading">Ouverture du registre…</div></main>
+<footer>Citizen · Statistiques calculées par le serveur · Fuseau Europe/Paris</footer>
+<script src="/app.js"></script>
+</body>
+</html>

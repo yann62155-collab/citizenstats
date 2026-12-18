@@ -1,0 +1,89 @@
+# Citizen Stats (citizenstats) — NeoForge 21.1.215 / MC 1.21.1 / Java 21
+
+Statistiques des joueurs et de la fréquentation du serveur **Citizen**, consultables sur un tableau de bord web médiéval.
+
+Mod **serveur uniquement** : à déposer dans le dossier `mods` du serveur, rien à installer chez les joueurs (compatible PC et console via Citizen Bedrock).
+Il ne fait que lire et enregistrer des statistiques : aucune administration, aucune sanction, aucune modification de la whitelist.
+
+## Installation
+1. Récupérer `citizenstats-x.y.z.jar` dans les *Releases* du dépôt (compilé par GitHub Actions).
+2. Le copier par FTP dans `mods/` du serveur, puis redémarrer.
+3. Ouvrir le port **30014** (déjà prévu) : le site est sur http://mc312.boxtoplay.com:30014
+4. Au premier démarrage, `config/citizenstats.json` est créé avec un **mot de passe staff** aléatoire (`staff_password`).
+
+## Commandes
+| Commande | Rôle |
+|---|---|
+| `/stats` | résumé dans le chat + lien **privé** vers « Mon registre » |
+| `/stats joueur <pseudo>` | statistiques publiques d'un joueur + lien |
+| `/stats serveur` | statistiques globales |
+| `/stats classement` | classements |
+| `/stats semaine` · `/stats mois` · `/stats année` | rapports |
+| `/stats calendrier` · `/stats heures` | calendrier de fréquentation, heures de pointe |
+| `/stats nouveaulien` | remplace son lien personnel (l'ancien ne marche plus) |
+| `/stats admin` | lien staff à usage unique (10 min) — staff |
+| `/stats reload` | recharge la configuration — staff |
+
+Staff = permission vanilla niveau 2 (OP) **ou** admin de Citizen Admin s'il est installé.
+
+## Le site (port 30014)
+- **Le royaume** : joueurs enregistrés, connectés, actifs 7/30 jours, record simultané, temps de jeu cumulé, connexions, morts, kills, monstres, boss, blocs minés/posés, distance, les joueurs les plus actifs / les plus de temps de jeu / de kills / de boss / de blocs minés.
+- **Classements** : top 10 actifs, temps de jeu, PvP, monstres, boss, minage, constructions, distance, temps de jeu du mois (mois au choix) et de la semaine.
+- **Calendrier** : couleurs selon le nombre de joueurs uniques, distinction « en ligne sans joueur » (gris) / « serveur hors ligne » (gris hachuré), clic sur un jour pour le détail, navigation mois et années.
+- **Journée / Semaine / Mois / Année** : joueurs uniques, connexions, heures jouées, moyennes, records, heures de pointe, top 10 et flop 10 des journées, journées calmes, vides et hors ligne, jour de la semaine le plus/moins fréquenté, joueur le plus actif, nouveaux joueurs, retours après une longue absence, évolution par rapport à la période précédente.
+- **Comparer** deux mois avec les variations en %. Sans données, aucune valeur n'est inventée (« pas de données »).
+- **Heures de pointe** par jour, semaine ou mois (graphiques sur 24 h).
+- **Joueurs** : profil public (combat, construction et récolte, exploration).
+- **Mon registre** (lien privé de `/stats`) : ses propres connexions, absences, historique des sessions, temps par dimension.
+- **Staff** (mot de passe ou `/stats admin`) : suivi des absences de tous les joueurs (actif / peu actif / absent depuis plusieurs jours / inactif), fiche complète de chaque joueur avec l'historique des sessions, présents de chaque journée.
+
+Les données privées (connexions, absences, sessions) ne sont jamais montrées aux autres joueurs.
+
+## D'où viennent les chiffres
+- **Statistiques Minecraft** (`world/stats/<uuid>.json`) : temps de jeu total, morts, kills, monstres, dégâts, blocs minés/posés, objets, distances, sauts. Elles couvrent tout l'historique, y compris avant le mod, et sont relues toutes les 5 minutes (à chaque sauvegarde du monde).
+- **Suivi Citizen Stats** (depuis l'installation) : connexions/déconnexions, sessions, temps de jeu par jour/mois/dimension, présence du serveur minute par minute, joueurs simultanés, boss vaincus (tag `c:bosses` + `extra_bosses`).
+- **Blocs posés** = objets-blocs « utilisés » dans les statistiques Minecraft.
+- **Victoires en combat** = joueurs vaincus + boss vaincus.
+
+## Reconnexion, whitelist et crash
+- Chaque joueur est identifié par son **UUID** : il retrouve son profil à chaque connexion, sans doublon.
+- Au démarrage, la whitelist est **lue** (jamais modifiée) : chaque joueur autorisé reçoit son profil sans avoir à se reconnecter. Les anciens joueurs ayant déjà des statistiques Minecraft sont aussi retrouvés.
+- Un battement est écrit chaque minute : après un crash, les sessions ouvertes sont fermées à l'heure du dernier battement.
+
+## Données (dans le monde : `world/citizenstats/`)
+- `players.json`, `server.json`, `days/AAAA.json` (une archive par année), `sessions/AAAA-MM.jsonl` (historique des connexions, un fichier par mois).
+- Sauvegarde toutes les 5 minutes hors du thread principal, et à l'arrêt. Chaque fichier garde une copie `.bak`.
+- Les historiques de sessions de plus de `session_history_months` mois sont supprimés ; le détail journalier par joueur est gardé `player_daily_retention_days` jours (les totaux mensuels sont gardés).
+
+## Configuration (`config/citizenstats.json`)
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `port` / `bind_address` | 30014 / 0.0.0.0 | port du site (changement au redémarrage) |
+| `public_url` | http://mc312.boxtoplay.com:30014 | adresse utilisée dans les liens du chat |
+| `staff_password` | aléatoire | mot de passe de l'espace staff |
+| `server_stats_access` | public | `public`, `joueurs` (lien /stats requis) ou `staff` |
+| `leaderboards_access` | public | idem pour classements et profils publics |
+| `staff_permission_level` | 2 | niveau OP donnant l'accès staff |
+| `return_after_days` | 14 | « revenu après une longue absence » |
+| `active_max_days_since_last`, `active_min_days_in_week` | 2, 3 | joueur actif |
+| `low_activity_max_days` | 7 | peu actif |
+| `absent_max_days` | 30 | absent depuis plusieurs jours (au-delà : inactif) |
+| `monthly_active_min_days` | 4 | « joueur actif » dans un rapport mensuel |
+| `calendar_levels` | [1, 3, 6, 10] | seuils de couleur du calendrier |
+| `low_day_max_players` | 2 | « journée avec peu de connexions » |
+| `extra_bosses` | [] | entités comptées comme boss, ex. `"iceandfire:fire_dragon"` |
+
+## Intégrations Citizen (facultatives)
+Aucun autre mod n'est requis. Citizen Admin est reconnu pour l'accès staff s'il est installé.
+Les autres mods peuvent ajouter des lignes au profil public d'un joueur :
+
+```java
+if (ModList.get().isLoaded("citizenstats")) {
+    fr.citizen.stats.api.CitizenStatsApi.registerProfileSection("Guilde",
+        uuid -> Map.of("Guilde", guildName(uuid)));
+}
+```
+`CitizenStatsApi` donne aussi `totalPlayTimeMs(uuid)`, `activityStatus(uuid)` et `lastSeen(uuid)`.
+
+## Compilation
+Pousser sur `main` : GitHub Actions compile (`gradle build`) et publie le .jar en Release.

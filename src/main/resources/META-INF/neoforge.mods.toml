@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="citizenstats"
+version="${mod_version}"
+displayName="Citizen Stats"
+authors="Ishawakiii"
+description='''Statistiques des joueurs et de la fréquentation du serveur Citizen, consultables sur un tableau de bord web. Mod serveur uniquement.'''
+
+[[dependencies.citizenstats]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.215,)"
+ordering="NONE"
+side="SERVER"
+
+[[dependencies.citizenstats]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="SERVER"
