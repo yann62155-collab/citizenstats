@@ -45,6 +45,7 @@ public final class Tracker {
     private final MinecraftServer server;
     private final StatsStore store;
     private final VanillaStatsCache vanilla;
+    private final WhitelistSource whitelist = new WhitelistSource();
     private long nextSample;
     private long nextSave;
     private long nextVanilla;
@@ -64,10 +65,13 @@ public final class Tracker {
 
     public MinecraftServer server() { return server; }
 
+    public WhitelistSource whitelist() { return whitelist; }
+
     // ------------------------------------------------------------------ démarrage / arrêt
 
     public void start() {
         long now = System.currentTimeMillis();
+        whitelist.reload(server, true);
         store.lock.writeLock().lock();
         try {
             recoverAfterCrash(now);
@@ -225,6 +229,7 @@ public final class Tracker {
 
     /** Whitelist modifiée pendant que le serveur tourne (ajout manuel, Citizen Discord...) : nouveaux profils créés aussitôt. */
     private void checkWhitelist(long now) {
+        whitelist.reload(server, false);
         File file = server.getPlayerList().getWhiteList().getFile();
         if (file == null || !file.exists() || file.lastModified() == whitelistMtime) return;
         store.lock.writeLock().lock();

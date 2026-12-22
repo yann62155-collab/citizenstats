@@ -53,6 +53,12 @@ public final class StatsConfig {
     /** Un joueur compte comme « actif sur le mois » s'il a joué au moins N jours dans le mois. */
     public int monthly_active_min_days = 4;
 
+    // --- Joueurs à contacter (staff) ---
+    /** Un joueur whitelisté absent depuis au moins N jours est proposé au staff pour être contacté sur Discord. */
+    public int contact_after_days = 7;
+    /** Message proposé au staff ({pseudo} et {jours} sont remplacés). */
+    public String contact_message = "Salut {pseudo} ! Ça fait {jours} jours qu'on ne t'a pas vu sur Citizen. Tout va bien ? Le royaume t'attend !";
+
     // --- Calendrier et rapports ---
     /** Joueurs uniques pour : rouge, orange, vert clair, vert foncé. */
     public List<Integer> calendar_levels = new ArrayList<>(List.of(1, 3, 6, 10));
@@ -77,6 +83,8 @@ public final class StatsConfig {
         if (cfg == null) cfg = new StatsConfig();
         if (cfg.calendar_levels == null || cfg.calendar_levels.size() != 4) cfg.calendar_levels = new ArrayList<>(List.of(1, 3, 6, 10));
         if (cfg.extra_bosses == null) cfg.extra_bosses = new ArrayList<>();
+        if (cfg.contact_after_days < 1) cfg.contact_after_days = 7;
+        if (cfg.contact_message == null) cfg.contact_message = "";
         if (cfg.staff_password == null || cfg.staff_password.isBlank()) {
             cfg.staff_password = randomPassword();
             CitizenStats.LOGGER.info("Citizen Stats : mot de passe staff du site généré dans config/citizenstats.json");

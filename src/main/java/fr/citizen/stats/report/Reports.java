@@ -11,6 +11,7 @@ import fr.citizen.stats.data.PlayerRecord;
 import fr.citizen.stats.data.StatsStore;
 import fr.citizen.stats.track.VanillaStats;
 import fr.citizen.stats.track.VanillaStatsCache;
+import fr.citizen.stats.track.WhitelistSource;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -32,10 +33,21 @@ import java.util.function.ToLongFunction;
 public final class Reports {
     private final StatsStore store;
     private final VanillaStatsCache vanilla;
+    private final WhitelistSource whitelist;
 
-    public Reports(StatsStore store, VanillaStatsCache vanilla) {
+    public Reports(StatsStore store, VanillaStatsCache vanilla, WhitelistSource whitelist) {
         this.store = store;
         this.vanilla = vanilla;
+        this.whitelist = whitelist;
+    }
+
+    /** Joueur affiché sur le site : toujours whitelisté (les joueurs retirés de la whitelist disparaissent des listes). */
+    public boolean listed(PlayerRecord p) { return whitelist.isWhitelisted(p); }
+
+    private List<PlayerRecord> members() {
+        List<PlayerRecord> out = new ArrayList<>();
+        for (PlayerRecord p : store.players()) if (listed(p)) out.add(p);
+        return out;
     }
 
     private LocalDate trackStart() { return Time.date(store.server.trackingStart); }
@@ -85,8 +97,21 @@ public final class Reports {
         PlayerRecord mostActive = null, mostPlay = null, mostKills = null, mostBoss = null, mostMined = null;
         Activity mostActiveA = null;
         for (PlayerRecord p : store.players()) {
-            registered++;
             VanillaStats v = vanilla.get(p.uuid);
+            if (!listed(p)) {
+                bosses += p.bossKills;
+                if (v != null) {
+                    playMs += v.playMs();
+                    deaths += v.deaths;
+                    kills += v.playerKills;
+                    mobs += v.mobKills;
+                    mined += v.mined;
+                    placed += v.placed;
+                    cm += v.totalCm();
+                }
+                continue;
+            }
+            registered++;
             if (p.firstSeen > 0 || v != null) joined++;
             Activity a = Activity.of(p, store.server.trackingStart);
             if (a.activeDays7 > 0) active7++;
@@ -129,6 +154,7 @@ public final class Reports {
         o.addProperty("placed", placed);
         o.addProperty("distanceCm", cm);
         o.addProperty("vanillaRefresh", vanilla.lastRefresh);
+        o.addProperty("whitelistSource", whitelist.sourceLabel());
         JsonObject tops = new JsonObject();
         tops.add("mostActive", top(mostActive, mostActiveA == null ? 0 : mostActiveA.activeDays30, "jours"));
         tops.add("mostPlay", top(mostPlay, mostPlay == null ? 0 : vanilla.get(mostPlay.uuid).playMs(), "ms"));
@@ -162,7 +188,7 @@ public final class Reports {
         YearMonth ym = month == null ? YearMonth.from(today) : month;
         LocalDate ws = Time.weekStart(today);
         Map<String, Activity> acts = new HashMap<>();
-        for (PlayerRecord p : store.players()) acts.put(p.uuid, Activity.of(p, store.server.trackingStart));
+        for (PlayerRecord p : members()) acts.put(p.uuid, Activity.of(p, store.server.trackingStart));
 
         o.add("actifs", board("Les plus actifs (jours joués sur 30 jours)", "jours", p -> acts.get(p.uuid).activeDays30, p -> acts.get(p.uuid).play30));
         o.add("tempsDeJeu", board("Temps de jeu total", "ms", p -> vs(p).playMs(), null));
@@ -192,7 +218,7 @@ public final class Reports {
 
     private JsonObject board(String title, String unit, ToLongFunction<PlayerRecord> value, ToLongFunction<PlayerRecord> tie) {
         List<PlayerRecord> list = new ArrayList<>();
-        for (PlayerRecord p : store.players()) if (value.applyAsLong(p) > 0 && !p.name.isEmpty()) list.add(p);
+        for (PlayerRecord p : members()) if (value.applyAsLong(p) > 0 && !p.name.isEmpty()) list.add(p);
         Comparator<PlayerRecord> c = Comparator.comparingLong(value).reversed();
         if (tie != null) c = c.thenComparing(Comparator.comparingLong(tie).reversed());
         list.sort(c.thenComparing(p -> p.name.toLowerCase()));
@@ -674,6 +700,9 @@ public final class Reports {
         o.addProperty("firstSeenEstimated", p.firstSeenEstimated);
         o.addProperty("lastSeenEstimated", p.lastSeenEstimated);
         o.addProperty("preexisting", p.preexisting);
+        String discord = whitelist.discordOf(p.name);
+        if (discord != null) o.addProperty("discordId", discord);
+        o.addProperty("whitelisted", listed(p));
         o.addProperty("source", p.source);
         o.addProperty("connections", p.connections);
         o.addProperty("trackedPlayMs", p.trackedPlayMs);
@@ -747,7 +776,7 @@ public final class Reports {
         JsonObject o = new JsonObject();
         JsonArray arr = new JsonArray();
         Map<String, Integer> counts = new HashMap<>();
-        List<PlayerRecord> list = new ArrayList<>(store.players());
+        List<PlayerRecord> list = members();
         list.sort(Comparator.comparing(p -> p.name.toLowerCase()));
         for (PlayerRecord p : list) {
             Activity a = Activity.of(p, store.server.trackingStart);
@@ -758,19 +787,135 @@ public final class Reports {
             e.addProperty("lastSeen", p.lastSeen);
             e.addProperty("lastSeenEstimated", p.lastSeenEstimated);
             e.addProperty("source", p.source);
+            String d = whitelist.discordOf(p.name);
+            if (d != null) e.addProperty("discordId", d);
             arr.add(e);
             counts.merge(a.status.label, 1, Integer::sum);
         }
+        for (WhitelistSource.Entry w : neverJoined()) {
+            JsonObject e = new JsonObject();
+            e.addProperty("name", w.pseudo());
+            e.addProperty("status", Activity.Status.JAMAIS.label);
+            e.addProperty("statusCss", Activity.Status.JAMAIS.css);
+            e.addProperty("online", false);
+            e.addProperty("lastSeen", 0);
+            e.addProperty("msSinceLast", -1);
+            e.addProperty("daysSinceLast", -1);
+            e.addProperty("activeDays7", 0);
+            e.addProperty("activeDays30", 0);
+            e.addProperty("inactiveDays30", 0);
+            e.addProperty("avgHoursPerWeek", 0);
+            e.addProperty("avgHoursPerMonth", 0);
+            e.addProperty("source", w.origin());
+            if (w.discordId() != null) e.addProperty("discordId", w.discordId());
+            arr.add(e);
+            counts.merge(Activity.Status.JAMAIS.label, 1, Integer::sum);
+        }
         o.add("players", arr);
+        o.addProperty("whitelistSource", whitelist.sourceLabel());
+        o.addProperty("filtering", whitelist.filtering());
         JsonObject c = new JsonObject();
         for (Activity.Status s : Activity.Status.values()) c.addProperty(s.label, counts.getOrDefault(s.label, 0));
         o.add("counts", c);
         return o;
     }
 
+    /** Pseudos de la whitelist qui n'ont encore aucun profil (jamais connectés sur ce serveur). */
+    private List<WhitelistSource.Entry> neverJoined() {
+        Set<String> known = new HashSet<>();
+        for (PlayerRecord p : store.players()) if (!p.name.isEmpty()) known.add(whitelist.norm(p.name));
+        List<WhitelistSource.Entry> out = new ArrayList<>();
+        if (!whitelist.filtering()) return out;
+        for (WhitelistSource.Entry w : whitelist.entries()) if (!known.contains(whitelist.norm(w.pseudo()))) out.add(w);
+        return out;
+    }
+
+    /** Joueurs whitelistés absents depuis au moins contact_after_days jours, à contacter sur Discord. */
+    public JsonObject contacts() {
+        StatsConfig cfg = StatsConfig.get();
+        int min = cfg.contact_after_days;
+        long now = System.currentTimeMillis();
+        LocalDate today = Time.today();
+        JsonArray arr = new JsonArray();
+        int withDiscord = 0, contacted = 0;
+        List<JsonObject> rows = new ArrayList<>();
+        for (PlayerRecord p : members()) {
+            if (p.online) continue;
+            Activity a = Activity.of(p, store.server.trackingStart);
+            WhitelistSource.Entry w = whitelist.entryOf(p);
+            long since;
+            boolean never = p.lastSeen <= 0;
+            if (!never) since = java.time.temporal.ChronoUnit.DAYS.between(Time.date(p.lastSeen), today);
+            else {
+                long ref = w != null && w.addedAt() > 0 ? w.addedAt() : p.trackedSince;
+                since = ref > 0 ? java.time.temporal.ChronoUnit.DAYS.between(Time.date(ref), today) : -1;
+            }
+            if (since >= 0 && since < min) continue;
+            JsonObject e = new JsonObject();
+            e.addProperty("name", p.name.isEmpty() ? p.uuid.substring(0, 8) : p.name);
+            e.addProperty("key", whitelist.norm(p.name));
+            e.addProperty("uuid", p.uuid);
+            e.addProperty("never", never);
+            e.addProperty("days", since);
+            e.addProperty("lastSeen", p.lastSeen);
+            e.addProperty("lastSeenEstimated", p.lastSeenEstimated);
+            e.addProperty("status", a.status.label);
+            e.addProperty("statusCss", a.status.css);
+            VanillaStats v = vanilla.get(p.uuid);
+            e.addProperty("playMs", v == null ? 0 : v.playMs());
+            e.addProperty("activeDays30", a.activeDays30);
+            if (w != null && w.addedAt() > 0) e.addProperty("addedAt", w.addedAt());
+            rows.add(e);
+        }
+        for (WhitelistSource.Entry w : neverJoined()) {
+            long since = w.addedAt() > 0 ? java.time.temporal.ChronoUnit.DAYS.between(Time.date(w.addedAt()), today) : -1;
+            if (since >= 0 && since < min) continue;
+            JsonObject e = new JsonObject();
+            e.addProperty("name", w.pseudo());
+            e.addProperty("key", whitelist.norm(w.pseudo()));
+            e.addProperty("never", true);
+            e.addProperty("days", since);
+            e.addProperty("lastSeen", 0);
+            e.addProperty("status", Activity.Status.JAMAIS.label);
+            e.addProperty("statusCss", Activity.Status.JAMAIS.css);
+            e.addProperty("playMs", 0);
+            e.addProperty("activeDays30", 0);
+            if (w.addedAt() > 0) e.addProperty("addedAt", w.addedAt());
+            rows.add(e);
+        }
+        for (JsonObject e : rows) {
+            String name = e.get("name").getAsString();
+            String d = whitelist.discordOf(name);
+            if (d != null) {
+                e.addProperty("discordId", d);
+                withDiscord++;
+            }
+            Long c = store.server.contacted.get(e.get("key").getAsString());
+            // Un contact ne compte plus si le joueur est revenu depuis.
+            if (c != null && c > e.get("lastSeen").getAsLong()) {
+                e.addProperty("contactedAt", c);
+                contacted++;
+            }
+            long days = e.get("days").getAsLong();
+            e.addProperty("message", cfg.contact_message.replace("{pseudo}", name).replace("{jours}", days >= 0 ? String.valueOf(days) : "plusieurs"));
+        }
+        rows.sort(Comparator.<JsonObject>comparingInt(e -> e.has("contactedAt") ? 1 : 0)
+                .thenComparing(Comparator.<JsonObject>comparingLong(e -> e.get("days").getAsLong()).reversed()));
+        rows.forEach(arr::add);
+        JsonObject o = new JsonObject();
+        o.add("players", arr);
+        o.addProperty("threshold", min);
+        o.addProperty("withDiscord", withDiscord);
+        o.addProperty("contacted", contacted);
+        o.addProperty("whitelistSource", whitelist.sourceLabel());
+        o.addProperty("filtering", whitelist.filtering());
+        o.addProperty("now", now);
+        return o;
+    }
+
     public JsonArray playerNames() {
         JsonArray arr = new JsonArray();
-        store.players().stream().map(p -> p.name).filter(n -> !n.isEmpty()).sorted(String.CASE_INSENSITIVE_ORDER).forEach(arr::add);
+        members().stream().map(p -> p.name).filter(n -> !n.isEmpty()).sorted(String.CASE_INSENSITIVE_ORDER).forEach(arr::add);
         return arr;
     }
 }

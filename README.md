@@ -35,7 +35,13 @@ Staff = permission vanilla niveau 2 (OP) **ou** admin de Citizen Admin s'il est 
 - **Heures de pointe** par jour, semaine ou mois (graphiques sur 24 h).
 - **Joueurs** : profil public (combat, construction et récolte, exploration).
 - **Mon registre** (lien privé de `/stats`) : ses propres connexions, absences, historique des sessions, temps par dimension.
-- **Staff** (mot de passe ou `/stats admin`) : suivi des absences de tous les joueurs (actif / peu actif / absent depuis plusieurs jours / inactif), fiche complète de chaque joueur avec l'historique des sessions, présents de chaque journée.
+- **Staff** (mot de passe ou `/stats admin`) :
+  - **À contacter** : joueurs whitelistés absents depuis 7 jours ou plus (`contact_after_days`), y compris ceux qui n'ont jamais rejoint, avec leur compte Discord (profil, mention et message prêt à copier) et un bouton « contacté » (effacé automatiquement quand le joueur revient). Rien n'est envoyé automatiquement.
+  - **Toutes les absences** : statut de chaque joueur (actif / peu actif / absent depuis plusieurs jours / inactif / jamais connecté), fiche complète avec l'historique des sessions, présents de chaque journée.
+
+Seuls les joueurs **actuellement whitelistés** apparaissent dans les listes (classements, recherche, absences, contacts) : un joueur retiré de la whitelist disparaît du site, ses données restent conservées et reviennent s'il est de nouveau autorisé. Les totaux historiques du serveur (morts, blocs, fréquentation) gardent tout le monde.
+
+Whitelist suivie : celle de **Citizen Discord** (`config/citizendiscord/whitelist.json`) si le mod est installé et sa whitelist active, sinon la whitelist Minecraft ; les OP restent autorisés. Le compte Discord d'un joueur vient de la whitelist Discord et des liens `/pseudo`. Tout est lu, jamais modifié.
 
 Les données privées (connexions, absences, sessions) ne sont jamais montrées aux autres joueurs.
 
@@ -71,6 +77,8 @@ Les données privées (connexions, absences, sessions) ne sont jamais montrées 
 | `low_activity_max_days` | 7 | peu actif |
 | `absent_max_days` | 30 | absent depuis plusieurs jours (au-delà : inactif) |
 | `monthly_active_min_days` | 4 | « joueur actif » dans un rapport mensuel |
+| `contact_after_days` | 7 | absence à partir de laquelle un joueur est proposé « à contacter » |
+| `contact_message` | message type | message proposé au staff (`{pseudo}`, `{jours}`) |
 | `calendar_levels` | [1, 3, 6, 10] | seuils de couleur du calendrier |
 | `low_day_max_players` | 2 | « journée avec peu de connexions » |
 | `extra_bosses` | [] | entités comptées comme boss, ex. `"iceandfire:fire_dragon"` |

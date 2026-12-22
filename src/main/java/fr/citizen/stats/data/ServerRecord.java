@@ -9,6 +9,8 @@ public final class ServerRecord {
     public int recordConcurrent;
     public long recordAt;
     public long totalConnections;
+    /** Joueurs inactifs déjà contactés par le staff : pseudo normalisé → date. */
+    public java.util.Map<String, Long> contacted = new java.util.HashMap<>();
 
     public ServerRecord() { }
 }

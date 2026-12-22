@@ -48,9 +48,9 @@ public final class WebServer {
     private final Map<String, int[]> failures = new ConcurrentHashMap<>();
     private final Map<String, Long> lockedUntil = new ConcurrentHashMap<>();
 
-    public WebServer(StatsStore store, VanillaStatsCache vanilla) {
+    public WebServer(StatsStore store, VanillaStatsCache vanilla, fr.citizen.stats.track.WhitelistSource whitelist) {
         this.store = store;
-        this.reports = new Reports(store, vanilla);
+        this.reports = new Reports(store, vanilla, whitelist);
     }
 
     public void start() {
@@ -148,6 +148,13 @@ public final class WebServer {
                     ex.getResponseHeaders().add("Set-Cookie", "cs_joueur=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
                     sendJson(ex, 200, new JsonObject());
                 }
+                case "staff/contact" -> {
+                    if (level < STAFF) {
+                        sendJson(ex, 403, error("Réservé au staff."));
+                        return;
+                    }
+                    contact(ex);
+                }
                 default -> sendJson(ex, 404, error("Action inconnue"));
             }
             return;
@@ -179,7 +186,7 @@ public final class WebServer {
             case "names" -> gated(ex, level, boardLevel, reports::playerNames);
             case "player" -> gated(ex, level, boardLevel, () -> {
                 PlayerRecord p = store.playerByName(q.getOrDefault("nom", ""));
-                return p == null ? error("Joueur inconnu") : reports.playerPublic(p);
+                return p == null || (level < STAFF && !reports.listed(p)) ? error("Joueur inconnu") : reports.playerPublic(p);
             });
             case "me" -> {
                 PlayerRecord p = playerFromCookie(ex);
@@ -187,6 +194,7 @@ public final class WebServer {
                 else read(ex, () -> reports.playerPrivate(p, true));
             }
             case "staff/absences" -> gated(ex, level, STAFF, reports::absences);
+            case "staff/contacts" -> gated(ex, level, STAFF, reports::contacts);
             case "staff/player" -> gated(ex, level, STAFF, () -> {
                 PlayerRecord p = q.containsKey("uuid") ? store.player(q.get("uuid")) : store.playerByName(q.getOrDefault("nom", ""));
                 return p == null ? error("Joueur inconnu") : reports.playerPrivate(p, true);
@@ -219,6 +227,34 @@ public final class WebServer {
         }
         int code = out.isJsonObject() && out.getAsJsonObject().has("error") ? 404 : 200;
         sendJson(ex, code, out);
+    }
+
+    /** Le staff marque un joueur comme contacté (ou annule). Seule écriture possible depuis le site. */
+    private void contact(HttpExchange ex) throws IOException {
+        String body = new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8);
+        String key;
+        boolean done;
+        try {
+            JsonObject o = JsonParser.parseString(body).getAsJsonObject();
+            key = o.get("key").getAsString().trim().toLowerCase();
+            done = !o.has("done") || o.get("done").getAsBoolean();
+        } catch (Exception e) {
+            sendJson(ex, 400, error("Requête invalide"));
+            return;
+        }
+        if (key.isEmpty() || key.length() > 64) {
+            sendJson(ex, 400, error("Requête invalide"));
+            return;
+        }
+        store.lock.writeLock().lock();
+        try {
+            if (done) store.server.contacted.put(key, System.currentTimeMillis());
+            else store.server.contacted.remove(key);
+        } finally {
+            store.lock.writeLock().unlock();
+        }
+        store.saveAsync();
+        sendJson(ex, 200, new JsonObject());
     }
 
     // ------------------------------------------------------------------ authentification

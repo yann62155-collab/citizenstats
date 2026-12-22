@@ -57,7 +57,7 @@ public class CitizenStats {
         Tracker t = new Tracker(server, store, vanilla);
         t.start();
         tracker = t;
-        WebServer w = new WebServer(store, vanilla);
+        WebServer w = new WebServer(store, vanilla, t.whitelist());
         w.start();
         web = w;
     }

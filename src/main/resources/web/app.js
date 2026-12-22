@@ -55,7 +55,35 @@ async function api(path, opts) {
 }
 
 const parch = (title, body, extra = "") => `<section class="parch ${extra}">${title ? `<h2>${title}</h2>` : ""}${body}</section>`;
-const tile = (label, value, sub) => `<div class="tile"><div class="v">${value}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+const ICONS = [["Boss", "✪"], ["vaincus", "⚔"], ["Victoires", "⚔"], ["Ratio", "⚖"], ["Morts", "☠"], ["Monstres", "☠"], ["Dégâts", "✦"],
+  ["minés", "⛏"], ["posés", "⚒"], ["fabriqués", "⚒"], ["ramassés", "✋"], ["utilisés", "⚙"], ["Distance", "⛰"], ["pied", "⛰"], ["cheval", "♞"],
+  ["bateau", "⚓"], ["vol", "➶"], ["nage", "≈"], ["Sauts", "⤒"], ["Dimension", "◎"], ["Temps", "⌛"], ["Heure", "⌛"], ["heures", "⌛"], ["Moyenne", "≈"],
+  ["Record", "♛"], ["Maximum", "♛"], ["Connexion", "⚑"], ["connexion", "⚑"], ["Déconnexion", "⚐"], ["Joueur", "✠"], ["joueur", "✠"], ["Nouveaux", "✚"],
+  ["Retours", "↺"], ["Jour", "☀"], ["jour", "☀"], ["Journée", "☀"], ["Statut", "⚜"], ["Serveur", "♜"], ["Mois", "☾"], ["absence", "☾"], ["actifs", "☼"]];
+const iconOf = label => (ICONS.find(([k]) => label.includes(k)) || [null, "❖"])[1];
+const tile = (label, value, sub) => `<div class="tile"><span class="ic">${iconOf(label)}</span><div><div class="v">${value}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div></div>`;
+const kpi = (icon, label, value, sub, cls = "") => `<div class="kpi ${cls}" data-icon="${icon}"><div class="v">${value}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove("show"), 1800);
+}
+/* Le site est en http : l'API presse-papiers moderne n'y est pas toujours permise, d'où la solution de repli. */
+function copyText(text, label) {
+  const done = () => toast((label || "Texte") + " copié");
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done)); return; }
+  fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) { prompt("Copie ce texte :", text); }
+  ta.remove();
+}
 const head = (title, right = "") => `<div class="pagehead"><h2>${title}</h2><div class="pager">${right}</div></div>`;
 const err = e => `<div class="err">${esc(e.message || e)}</div>`;
 const badge = (label, css) => `<span class="badge ${esc(css)}">${esc(label)}</span>`;
@@ -63,10 +91,19 @@ const plink = name => `<a href="#/joueur/${encodeURIComponent(name)}">${esc(name
 
 /* ====================================================================== graphiques SVG */
 
+/* Échelle « ronde » : 4 graduations entières quand c'est possible. */
+function niceMax(v) {
+  if (v <= 0) return 4;
+  if (v <= 4) return v <= 1 ? 1 : 4;
+  const raw = v * 1.08 / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw);
+  return step * 4;
+}
+
 function barChart(items, opts = {}) {
   const W = 760, H = opts.h || 220, P = { l: 42, r: 10, t: 12, b: 34 };
   const vals = items.map(i => i.value ?? 0);
-  const max = Math.max(1, ...vals) * 1.1;
+  const max = niceMax(Math.max(...vals, 0));
   const bw = (W - P.l - P.r) / Math.max(1, items.length);
   const y = v => H - P.b - (v / max) * (H - P.t - P.b);
   let g = "";
@@ -82,17 +119,21 @@ function barChart(items, opts = {}) {
     const tip = `${it.label} : ${it.value == null ? (it.none || "pas de données") : (opts.fmt ? opts.fmt(v) : dec(v))}`;
     g += `<rect class="${cls}" x="${x}" y="${H - P.b - hgt}" width="${w}" height="${hgt}"${it.href ? ` data-href="${esc(it.href)}" style="cursor:pointer"` : ""}><title>${esc(tip)}</title></rect>`;
     if (i % every === 0) g += `<text x="${x + w / 2}" y="${H - P.b + 14}" text-anchor="middle">${esc(it.short ?? it.label)}</text>`;
+    if (items.length <= 16 && it.value != null && v > 0) g += `<text class="val" x="${x + w / 2}" y="${H - P.b - hgt - 4}" text-anchor="middle">${esc(opts.label ? opts.label(v) : dec(v, v < 10 ? 1 : 0))}</text>`;
   });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${DEFS}${g}</svg>`;
 }
+
+const DEFS = `<defs><linearGradient id="gBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a3312a"/><stop offset="1" stop-color="#7d5a2a"/></linearGradient>
+<linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(138,34,25,.35)"/><stop offset="1" stop-color="rgba(138,34,25,0)"/></linearGradient></defs>`;
 
 function lineChart(items, opts = {}) {
   const W = 760, H = opts.h || 220, P = { l: 42, r: 14, t: 14, b: 34 };
   const vals = items.map(i => i.value).filter(v => v != null);
-  const max = Math.max(1, ...vals) * 1.1;
+  const max = niceMax(Math.max(...vals, 0));
   const step = (W - P.l - P.r) / Math.max(1, items.length - 1);
   const y = v => H - P.b - (v / max) * (H - P.t - P.b);
-  let g = "", path = "", pen = false;
+  let g = "", path = "", pen = false, area = "", firstX = null, lastX = null;
   for (let k = 0; k <= 4; k++) {
     const v = max * k / 4, yy = y(v);
     g += `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${yy}" y2="${yy}"/><text x="${P.l - 5}" y="${yy + 4}" text-anchor="end">${opts.fmtAxis ? opts.fmtAxis(v) : dec(v, 0)}</text>`;
@@ -102,10 +143,13 @@ function lineChart(items, opts = {}) {
     g += `<text x="${x}" y="${H - P.b + 14}" text-anchor="middle">${esc(it.short ?? it.label)}</text>`;
     if (it.value == null) { pen = false; return; }
     path += (pen ? "L" : "M") + x + "," + y(it.value);
+    if (!pen && firstX === null) firstX = x;
+    lastX = x;
     pen = true;
     g += `<circle class="dot" cx="${x}" cy="${y(it.value)}" r="4"><title>${esc(it.label + " : " + (opts.fmt ? opts.fmt(it.value) : dec(it.value)))}</title></circle>`;
   });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}<path class="line" d="${path}"/></svg>`;
+  if (firstX !== null && path.indexOf("M", 1) < 0) area = `<path class="area" d="${path}L${lastX},${H - P.b}L${firstX},${H - P.b}Z"/>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${DEFS}${area}<path class="line" d="${path}"/>${g}</svg>`;
 }
 
 function bindChartLinks() {
@@ -132,9 +176,11 @@ function dailyChart(days, key = "unique", fmt) {
 async function loadSession() {
   try { SESSION = await api("session"); } catch (e) { SESSION = { level: "public", meta: {} }; }
   const who = document.getElementById("who");
-  if (SESSION.level === "staff") who.innerHTML = `⚜ Staff <button id="logout">Déconnexion</button>`;
-  else if (SESSION.name) who.innerHTML = `⚜ ${esc(SESSION.name)} <button id="logout">Oublier</button>`;
-  else who.innerHTML = "";
+  if (SESSION.level === "staff") who.innerHTML = `⚜ Connecté en tant que <b>staff</b><button id="logout">Déconnexion</button>`;
+  else if (SESSION.name) who.innerHTML = `✒ Registre de <b>${esc(SESSION.name)}</b><button id="logout">Oublier ce navigateur</button>`;
+  else who.innerHTML = `<span class="muted" style="color:var(--gold-dim)">Tape /stats en jeu pour ouvrir ton registre.</span>`;
+  const online = SESSION.meta?.online;
+  document.getElementById("live").innerHTML = online != null ? `<span class="dot"></span>${online} joueur${online > 1 ? "s" : ""} en jeu` : "";
   const lo = document.getElementById("logout");
   if (lo) lo.onclick = async () => { await api("logout", { method: "POST" }); await loadSession(); route(); };
 }
@@ -146,16 +192,14 @@ async function pageServeur() {
   const t = o.tops;
   const topLine = (label, x) => x && x.name ? `<tr><td>${label}</td><td>${plink(x.name)}</td><td class="n">${fmtVal(x.value, x.unit)}</td></tr>` : `<tr><td>${label}</td><td colspan="2" class="muted">pas encore de données</td></tr>`;
   return head("Le royaume de Citizen") +
-    parch("Population", `<div class="tiles">
-      ${tile("Joueurs enregistrés", num(o.registered))}
-      ${tile("Connectés en ce moment", num(o.online))}
-      ${tile("Ont déjà rejoint le serveur", num(o.joined))}
-      ${tile("Actifs sur 7 jours", num(o.active7))}
-      ${tile("Actifs sur 30 jours", num(o.active30))}
-      ${tile("Record simultané", num(o.recordConcurrent), o.recordAt ? "le " + when(o.recordAt) : "")}
-      ${tile("Connexions", num(o.connections), "depuis l'installation du registre")}
-      ${tile("Temps de jeu cumulé", dur(o.playMs))}
-    </div>`) +
+    `<div class="hero">
+      ${kpi("✠", "Joueurs whitelistés", num(o.registered), `${num(o.joined)} déjà venus`)}
+      ${kpi("☼", "Connectés en ce moment", num(o.online))}
+      ${kpi("❖", "Actifs sur 7 jours", num(o.active7), `${num(o.active30)} sur 30 jours`)}
+      ${kpi("♛", "Record simultané", num(o.recordConcurrent), o.recordAt ? "le " + when(o.recordAt) : "")}
+      ${kpi("⌛", "Temps de jeu cumulé", dur(o.playMs))}
+      ${kpi("⚑", "Connexions", num(o.connections), "depuis l'installation")}
+    </div>` +
     parch("Hauts faits du royaume", `<div class="tiles">
       ${tile("Morts", num(o.deaths))}
       ${tile("Joueurs vaincus", num(o.kills))}
@@ -177,7 +221,8 @@ async function pageClassements(month) {
   const order = ["actifs", "tempsDeJeu", "kills", "boss", "monstres", "mineurs", "batisseurs", "explorateurs", "mois", "semaine"];
   const boards = order.map(k => {
     const b = o[k];
-    const rows = b.entries.length ? b.entries.map(e => `<tr><td class="rank r${e.rank}">${e.rank}</td><td>${plink(e.name)}</td><td class="n">${fmtVal(e.value, b.unit)}</td></tr>`).join("") : `<tr><td class="muted">Aucune donnée pour l'instant.</td></tr>`;
+    const top = b.entries.length ? b.entries[0].value : 1;
+    const rows = b.entries.length ? b.entries.map(e => `<tr><td class="rank r${e.rank}">${e.rank}</td><td>${plink(e.name)}</td><td class="n bar-cell"><span class="fill" style="width:${Math.max(4, e.value / top * 100)}%"></span><span>${fmtVal(e.value, b.unit)}</span></td></tr>`).join("") : `<tr><td class="muted">Aucune donnée pour l'instant.</td></tr>`;
     return parch(esc(b.title), `<table>${rows}</table>`);
   }).join("");
   return head("Classements", `<a class="btn" href="#/classements/${addMonths(m, -1)}">◀</a><span>${monthFr(m)}</span><a class="btn" href="#/classements/${addMonths(m, 1)}">▶</a>`) +
@@ -193,7 +238,7 @@ async function pageCalendrier(ym, selected) {
   for (const d of o.days) {
     const n = d.unique != null ? `${d.unique} j.` : (d.state === "hors_ligne" ? "hors ligne" : d.state === "vide" ? "0" : "");
     const tip = d.state === "actif" ? `${d.unique} joueur(s), ${dur(d.playMs)}` : STATE_LABEL[d.state];
-    cells += `<div class="d lv-${d.level}${d.date === selected ? " sel" : ""}" data-date="${d.date}" data-state="${d.state}" title="${esc(tip)}"><span class="num">${parseDate(d.date).getUTCDate()}</span><span class="cnt">${esc(n)}</span></div>`;
+    cells += `<div class="d lv-${d.level}${d.date === selected ? " sel" : ""}${d.date === today() ? " today" : ""}" data-date="${d.date}" data-state="${d.state}" title="${esc(tip)}"><span class="num">${parseDate(d.date).getUTCDate()}</span><span class="cnt">${esc(n)}</span></div>`;
   }
   const legend = `<div class="legend">
     <span><i class="lv-tres_forte"></i>${lv[3]}+ joueurs</span><span><i class="lv-bonne"></i>${lv[2]}–${lv[3] - 1}</span>
@@ -422,7 +467,7 @@ function privateBlocks(p, staff) {
       ${tile("Jours actifs", num(a.activeDaysTotal), "depuis l'installation")}
       ${tile("Jours sans connexion", num(a.daysWithoutConnection), "depuis l'installation")}
       ${p.online ? tile("Session en cours", dur(p.sessionMs)) : ""}
-    </div>${staff ? `<p class="muted">UUID : ${esc(p.uuid)} · entrée créée par : ${esc(p.source)}</p>` : ""}`) +
+    </div>${staff ? `<p class="muted">UUID : ${esc(p.uuid)} · entrée créée par : ${esc(p.source)}${p.whitelisted === false ? " · <b>n'est plus dans la whitelist</b>" : ""}</p>${discordActions(p.discordId, p.name, null)}` : ""}`) +
     parch("Présence et absences", `<div class="tiles">
       ${tile("Dernière activité", p.online ? "maintenant" : when(p.lastSeen))}
       ${tile("Temps écoulé", absent)}
@@ -453,23 +498,106 @@ async function pageMoi() {
 }
 
 let staffFilter = "";
+let contactQuery = "";
+let contactOnlyDiscord = false;
+let contactShowDone = true;
+
+function discordActions(id, name, message) {
+  if (!id) return `<div class="nodiscord">Aucun compte Discord lié (ni whitelist Discord, ni /pseudo).</div>`;
+  return `<div class="acts">
+    <a class="btn small discord" href="https://discord.com/users/${esc(id)}" target="_blank" rel="noopener">Profil Discord</a>
+    <button class="small ghost" data-copy="<@${esc(id)}>" data-what="Mention">Copier la mention</button>
+    <button class="small ghost" data-copy="${esc(id)}" data-what="Identifiant">Copier l'ID</button>
+    ${message ? `<button class="small ghost" data-copy="${esc(message)}" data-what="Message">Copier le message</button>` : ""}
+  </div>`;
+}
+
+function bindCopy() {
+  app.querySelectorAll("[data-copy]").forEach(b => b.onclick = ev => { ev.stopPropagation(); copyText(b.dataset.copy, b.dataset.what); });
+}
+
 async function pageStaff(sub, arg) {
   if (SESSION.level !== "staff") return pageConnexion();
   if (sub === "joueur" && arg) {
     const p = await api("staff/player?uuid=" + encodeURIComponent(arg));
-    return head("Registre de " + esc(p.name), `<a class="btn" href="#/staff">◀ Absences</a>`) + privateBlocks(p, true);
+    setTimeout(bindCopy);
+    return head("Registre de " + esc(p.name), `<a class="btn" href="#/staff/absences">◀ Retour</a>`) + privateBlocks(p, true);
   }
+  const tab = sub === "absences" ? "absences" : "contacter";
+  const tabs = `<div class="tabs"><a class="btn${tab === "contacter" ? " on" : ""}" href="#/staff">☎ À contacter</a><a class="btn${tab === "absences" ? " on" : ""}" href="#/staff/absences">☾ Toutes les absences</a></div>`;
+  return head("Espace du staff") + tabs + (tab === "absences" ? await staffAbsences() : await staffContacts());
+}
+
+async function staffContacts() {
+  const o = await api("staff/contacts");
+  const all = o.players;
+  const todo = all.filter(p => !p.contactedAt);
+  const never = all.filter(p => p.never).length;
+  let list = all.filter(p => (contactShowDone || !p.contactedAt) && (!contactOnlyDiscord || p.discordId)
+    && (!contactQuery || p.name.toLowerCase().includes(contactQuery.toLowerCase())));
+  const cards = list.map(p => {
+    const days = p.days >= 0 ? `${p.days}<small> j</small>` : "?";
+    const last = p.never ? (p.addedAt ? `Jamais connecté · whitelisté le ${when(p.addedAt)}` : "Jamais connecté")
+      : `Dernière connexion : ${when(p.lastSeen)}${p.lastSeenEstimated ? " (retrouvée)" : ""}`;
+    const done = p.contactedAt ? `<span class="badge done">Contacté le ${when(p.contactedAt)}</span>` : "";
+    return `<div class="card${p.contactedAt ? " done" : ""}">
+      <div class="top"><span class="name">${p.uuid ? `<a href="#/staff/joueur/${esc(p.uuid)}">${esc(p.name)}</a>` : esc(p.name)}</span><span class="days">${days}</span></div>
+      <div>${badge(p.status, p.statusCss)} ${done}</div>
+      <div class="meta">${last}<br>Temps de jeu total : ${dur(p.playMs)} · ${p.activeDays30} jour(s) joués sur 30</div>
+      ${p.discordId ? `<div class="msg">${esc(p.message)}</div>` : ""}
+      ${discordActions(p.discordId, p.name, p.message)}
+      <div class="acts">${p.contactedAt
+        ? `<button class="small ghost" data-contact="${esc(p.key)}" data-done="0">Annuler « contacté »</button>`
+        : `<button class="small ok" data-contact="${esc(p.key)}" data-done="1">✔ Marquer comme contacté</button>`}</div>
+    </div>`;
+  }).join("");
+  setTimeout(() => {
+    bindCopy();
+    app.querySelectorAll("[data-contact]").forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api("staff/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: b.dataset.contact, done: b.dataset.done === "1" }) });
+        toast(b.dataset.done === "1" ? "Marqué comme contacté" : "Contact annulé");
+        route();
+      } catch (e) { toast(e.message); b.disabled = false; }
+    });
+    const q = document.getElementById("cq");
+    q.oninput = () => { contactQuery = q.value; clearTimeout(q.t); q.t = setTimeout(() => { route().then(() => { const n = document.getElementById("cq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 300); };
+    document.getElementById("cd").onchange = e => { contactOnlyDiscord = e.target.checked; route(); };
+    document.getElementById("cs").onchange = e => { contactShowDone = e.target.checked; route(); };
+  });
+  const filterNote = o.filtering ? `Whitelist suivie : <b>${esc(o.whitelistSource)}</b>. Les joueurs retirés de la whitelist n'apparaissent plus.`
+    : `Aucune whitelist active : tous les joueurs connus sont listés.`;
+  return `<div class="hero">
+      ${kpi("☎", "À contacter", num(todo.length), `absents depuis ${o.threshold} jours ou plus`, todo.length ? "alert" : "")}
+      ${kpi("✔", "Déjà contactés", num(o.contacted))}
+      ${kpi("☁", "Avec un compte Discord", num(o.withDiscord), `sur ${num(all.length)} joueurs listés`)}
+      ${kpi("✚", "Jamais connectés", num(never), "whitelistés mais jamais venus")}
+    </div>
+    <p class="note">${filterNote} Ces propositions sont informatives : rien n'est envoyé automatiquement. « Contacté » disparaît dès que le joueur revient.</p>` +
+    parch("Joueurs inactifs à contacter", `<div class="chips">
+        <input id="cq" class="search" placeholder="Rechercher un pseudo" value="${esc(contactQuery)}">
+        <label><input type="checkbox" id="cd"${contactOnlyDiscord ? " checked" : ""}> avec Discord seulement</label>
+        <label><input type="checkbox" id="cs"${contactShowDone ? " checked" : ""}> afficher les déjà contactés</label>
+      </div>${cards ? `<div class="cards">${cards}</div>` : `<p class="empty" style="color:var(--ink-soft)">Personne à contacter : tous les joueurs whitelistés sont venus ces ${o.threshold} derniers jours.</p>`}`);
+}
+
+async function staffAbsences() {
   const o = await api("staff/absences");
   const chips = Object.entries(o.counts).map(([k, v]) => `<span class="chip badge ${cssOf(k)}${staffFilter === k ? " on" : ""}" data-f="${esc(k)}">${esc(k)} : ${v}</span>`).join("");
   const list = o.players.filter(p => !staffFilter || p.status === staffFilter);
   list.sort((x, y) => (x.online === y.online ? 0 : x.online ? -1 : 1) || (x.msSinceLast < 0) - (y.msSinceLast < 0) || x.msSinceLast - y.msSinceLast);
-  const rows = list.map(p => `<tr class="click" data-href="#/staff/joueur/${p.uuid}"><td>${esc(p.name)}</td><td>${badge(p.status, p.statusCss)}</td>
+  const rows = list.map(p => `<tr class="${p.uuid ? "click" : ""}"${p.uuid ? ` data-href="#/staff/joueur/${p.uuid}"` : ""}><td>${esc(p.name)}</td><td>${badge(p.status, p.statusCss)}</td>
     <td>${p.online ? "en jeu" : when(p.lastSeen)}${p.lastSeenEstimated ? ` <span class="muted" title="retrouvée dans les fichiers Minecraft">*</span>` : ""}</td><td class="n">${p.online ? "—" : p.msSinceLast >= 0 ? dur(p.msSinceLast) : "—"}</td>
     <td class="n">${p.daysSinceLast >= 0 ? p.daysSinceLast : "—"}</td><td class="n">${p.activeDays7}</td><td class="n">${p.activeDays30}</td><td class="n">${p.inactiveDays30}</td>
-    <td class="n">${dec(p.avgHoursPerWeek, 1)} h</td><td class="n">${dec(p.avgHoursPerMonth, 1)} h</td></tr>`).join("");
-  setTimeout(() => app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); }));
-  return head("Suivi des absences (staff)") + `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée. Tous les joueurs de la whitelist sont listés ; * = dernière connexion retrouvée dans les fichiers Minecraft (avant l'installation du registre).</p>` +
-    parch("Joueurs", `<div class="chips">${chips}</div><div class="scroll"><table><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th></tr>${rows}</table></div>`);
+    <td class="n">${dec(p.avgHoursPerWeek, 1)} h</td><td class="n">${dec(p.avgHoursPerMonth, 1)} h</td>
+    <td>${p.discordId ? `<button class="small ghost" data-copy="<@${esc(p.discordId)}>" data-what="Mention">@ Discord</button>` : `<span class="muted">—</span>`}</td></tr>`).join("");
+  setTimeout(() => {
+    bindCopy();
+    app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); });
+  });
+  return `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée. Whitelist suivie : ${esc(o.whitelistSource)} ; les joueurs qui n'y sont plus sont retirés de la liste. * = dernière connexion retrouvée dans les fichiers Minecraft.</p>` +
+    parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 function cssOf(label) {
   return ({ "Actif": "actif", "Peu actif": "peu", "Absent depuis plusieurs jours": "absent", "Inactif": "inactif" })[label] || "jamais";
@@ -503,7 +631,9 @@ async function route() {
   const parts = pathPart.split("/").filter(Boolean).map(decodeURIComponent);
   const r = parts[0] || "serveur";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r || (r === "jour" && a.dataset.r === "calendrier")));
-  document.getElementById("nav").classList.remove("open");
+  document.getElementById("side").classList.remove("open");
+  const active = document.querySelector("nav a.on");
+  document.getElementById("crumb").textContent = active ? active.textContent.trim() : "Registre de Citizen";
   app.innerHTML = `<div class="loading">Consultation des archives…</div>`;
   try {
     let html;
@@ -534,6 +664,6 @@ async function route() {
   }
 }
 
-document.getElementById("burger").onclick = () => document.getElementById("nav").classList.toggle("open");
+document.getElementById("burger").onclick = () => document.getElementById("side").classList.toggle("open");
 window.addEventListener("hashchange", route);
 loadSession().then(route);
