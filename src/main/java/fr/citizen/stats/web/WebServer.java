@@ -40,6 +40,7 @@ public final class WebServer {
 
     private final StatsStore store;
     private final Reports reports;
+    private final fr.citizen.stats.track.DiscordTickets tickets;
     private HttpServer http;
     private ExecutorService pool;
     private final Map<String, byte[]> assets = new HashMap<>();
@@ -48,9 +49,10 @@ public final class WebServer {
     private final Map<String, int[]> failures = new ConcurrentHashMap<>();
     private final Map<String, Long> lockedUntil = new ConcurrentHashMap<>();
 
-    public WebServer(StatsStore store, VanillaStatsCache vanilla, fr.citizen.stats.track.WhitelistSource whitelist) {
+    public WebServer(StatsStore store, VanillaStatsCache vanilla, fr.citizen.stats.track.Tracker tracker) {
         this.store = store;
-        this.reports = new Reports(store, vanilla, whitelist);
+        this.reports = new Reports(store, vanilla, tracker.whitelist(), tracker.factions(), tracker.directory());
+        this.tickets = tracker.tickets();
     }
 
     public void start() {
@@ -155,6 +157,20 @@ public final class WebServer {
                     }
                     contact(ex);
                 }
+                case "staff/absence" -> {
+                    if (level < STAFF) {
+                        sendJson(ex, 403, error("Réservé au staff."));
+                        return;
+                    }
+                    absence(ex);
+                }
+                case "staff/group" -> {
+                    if (level < STAFF) {
+                        sendJson(ex, 403, error("Réservé au staff."));
+                        return;
+                    }
+                    group(ex);
+                }
                 default -> sendJson(ex, 404, error("Action inconnue"));
             }
             return;
@@ -195,6 +211,7 @@ public final class WebServer {
             }
             case "staff/absences" -> gated(ex, level, STAFF, reports::absences);
             case "staff/contacts" -> gated(ex, level, STAFF, reports::contacts);
+            case "staff/factions" -> gated(ex, level, STAFF, reports::factions);
             case "staff/player" -> gated(ex, level, STAFF, () -> {
                 PlayerRecord p = q.containsKey("uuid") ? store.player(q.get("uuid")) : store.playerByName(q.getOrDefault("nom", ""));
                 return p == null ? error("Joueur inconnu") : reports.playerPrivate(p, true);
@@ -255,6 +272,117 @@ public final class WebServer {
         }
         store.saveAsync();
         sendJson(ex, 200, new JsonObject());
+    }
+
+    /** Bouton « Absence » : ouvre (ou ferme) un ticket d'absence non justifiée sur Discord avec le joueur. */
+    private void absence(HttpExchange ex) throws IOException {
+        JsonObject req;
+        try {
+            req = JsonParser.parseString(new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (Exception e) {
+            sendJson(ex, 400, error("Requête invalide"));
+            return;
+        }
+        String name = req.has("name") ? req.get("name").getAsString().trim() : "";
+        String discordId = req.has("discordId") && !req.get("discordId").isJsonNull() ? req.get("discordId").getAsString().trim() : null;
+        boolean close = req.has("action") && "fermer".equals(req.get("action").getAsString());
+        if (name.isEmpty() || name.length() > 64) {
+            sendJson(ex, 400, error("Joueur invalide"));
+            return;
+        }
+        JsonObject info;
+        fr.citizen.stats.data.TicketInfo existing;
+        store.lock.readLock().lock();
+        try {
+            info = reports.absenceInfo(name, discordId);
+            existing = info.has("discordId") ? store.server.tickets.get(info.get("discordId").getAsString()) : null;
+        } finally {
+            store.lock.readLock().unlock();
+        }
+        if (info.has("error")) {
+            sendJson(ex, 400, info);
+            return;
+        }
+        String id = info.get("discordId").getAsString();
+        JsonObject out = new JsonObject();
+        try {
+            if (close) {
+                if (existing != null) tickets.close(existing.channelId);
+                forgetTicket(id);
+                out.addProperty("message", "Ticket fermé.");
+                sendJson(ex, 200, out);
+                return;
+            }
+            if (existing != null && tickets.exists(existing.channelId)) {
+                out.addProperty("message", "Un ticket est déjà ouvert pour ce joueur.");
+                out.addProperty("url", tickets.url(existing.channelId));
+                sendJson(ex, 200, out);
+                return;
+            }
+            long days = info.get("days").getAsLong();
+            String pseudo = info.get("pseudo").getAsString();
+            String message = StatsConfig.get().absence_message
+                    .replace("{mention}", "<@" + id + ">")
+                    .replace("{pseudo}", pseudo)
+                    .replace("{jours}", days >= 0 ? String.valueOf(days) : "plusieurs")
+                    .replace("{derniere}", info.get("last").getAsString());
+            fr.citizen.stats.track.DiscordTickets.Result r = tickets.open(id, pseudo, message);
+            store.lock.writeLock().lock();
+            try {
+                fr.citizen.stats.data.TicketInfo t = new fr.citizen.stats.data.TicketInfo();
+                t.channelId = r.channelId();
+                t.name = pseudo;
+                t.createdAt = System.currentTimeMillis();
+                store.server.tickets.put(id, t);
+            } finally {
+                store.lock.writeLock().unlock();
+            }
+            store.saveAsync();
+            out.addProperty("message", "Ticket d'absence ouvert pour " + pseudo + ".");
+            out.addProperty("url", r.url());
+            sendJson(ex, 200, out);
+        } catch (fr.citizen.stats.track.DiscordDirectory.DiscordException e) {
+            CitizenStats.LOGGER.warn("Citizen Stats : ticket d'absence impossible ({} {})", e.status, e.getMessage());
+            sendJson(ex, 502, error(fr.citizen.stats.track.DiscordTickets.explain(e)));
+        }
+    }
+
+    private void forgetTicket(String discordId) {
+        store.lock.writeLock().lock();
+        try {
+            store.server.tickets.remove(discordId);
+        } finally {
+            store.lock.writeLock().unlock();
+        }
+        store.saveAsync();
+    }
+
+    /** Ajout ou retrait d'un membre dans un groupe suivi à la main (mancies). */
+    private void group(HttpExchange ex) throws IOException {
+        String body = new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8);
+        JsonObject req;
+        try {
+            req = JsonParser.parseString(body).getAsJsonObject();
+        } catch (Exception e) {
+            sendJson(ex, 400, error("Requête invalide"));
+            return;
+        }
+        String group = req.has("group") ? req.get("group").getAsString() : "";
+        String action = req.has("action") ? req.get("action").getAsString() : "";
+        String value = req.has("value") ? req.get("value").getAsString().trim() : "";
+        if (!StatsConfig.get().manual_groups.contains(group) || value.isEmpty() || value.length() > 80) {
+            sendJson(ex, 400, error("Groupe ou joueur invalide"));
+            return;
+        }
+        JsonObject out;
+        store.lock.writeLock().lock();
+        try {
+            out = action.equals("retirer") ? reports.removeFromGroup(group, value) : reports.addToGroup(group, value);
+        } finally {
+            store.lock.writeLock().unlock();
+        }
+        if (!out.has("error")) store.saveAsync();
+        sendJson(ex, out.has("error") ? 400 : 200, out);
     }
 
     // ------------------------------------------------------------------ authentification

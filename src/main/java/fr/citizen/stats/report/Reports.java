@@ -12,6 +12,9 @@ import fr.citizen.stats.data.StatsStore;
 import fr.citizen.stats.track.VanillaStats;
 import fr.citizen.stats.track.VanillaStatsCache;
 import fr.citizen.stats.track.WhitelistSource;
+import fr.citizen.stats.track.FactionSource;
+import fr.citizen.stats.track.DiscordDirectory;
+import fr.citizen.stats.data.GroupMember;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -34,11 +37,15 @@ public final class Reports {
     private final StatsStore store;
     private final VanillaStatsCache vanilla;
     private final WhitelistSource whitelist;
+    private final FactionSource factionSource;
+    private final DiscordDirectory directory;
 
-    public Reports(StatsStore store, VanillaStatsCache vanilla, WhitelistSource whitelist) {
+    public Reports(StatsStore store, VanillaStatsCache vanilla, WhitelistSource whitelist, FactionSource factions, DiscordDirectory directory) {
         this.store = store;
         this.vanilla = vanilla;
         this.whitelist = whitelist;
+        this.factionSource = factions;
+        this.directory = directory;
     }
 
     /** Joueur affiché sur le site : toujours whitelisté (les joueurs retirés de la whitelist disparaissent des listes). */
@@ -701,7 +708,10 @@ public final class Reports {
         o.addProperty("lastSeenEstimated", p.lastSeenEstimated);
         o.addProperty("preexisting", p.preexisting);
         String discord = whitelist.discordOf(p.name);
-        if (discord != null) o.addProperty("discordId", discord);
+        if (discord != null) {
+            o.addProperty("discordId", discord);
+            addDiscordName(o, discord);
+        }
         o.addProperty("whitelisted", listed(p));
         o.addProperty("source", p.source);
         o.addProperty("connections", p.connections);
@@ -788,7 +798,11 @@ public final class Reports {
             e.addProperty("lastSeenEstimated", p.lastSeenEstimated);
             e.addProperty("source", p.source);
             String d = whitelist.discordOf(p.name);
-            if (d != null) e.addProperty("discordId", d);
+            if (d != null) {
+                e.addProperty("discordId", d);
+                addDiscordName(e, d);
+                addTicket(e, d);
+            }
             arr.add(e);
             counts.merge(a.status.label, 1, Integer::sum);
         }
@@ -888,6 +902,8 @@ public final class Reports {
             String d = whitelist.discordOf(name);
             if (d != null) {
                 e.addProperty("discordId", d);
+                addDiscordName(e, d);
+                addTicket(e, d);
                 withDiscord++;
             }
             Long c = store.server.contacted.get(e.get("key").getAsString());
@@ -910,6 +926,227 @@ public final class Reports {
         o.addProperty("whitelistSource", whitelist.sourceLabel());
         o.addProperty("filtering", whitelist.filtering());
         o.addProperty("now", now);
+        return o;
+    }
+
+    private String guildCache;
+
+    /** Ajoute le lien du ticket d'absence ouvert pour ce compte Discord, s'il y en a un. */
+    private void addTicket(JsonObject o, String discordId) {
+        fr.citizen.stats.data.TicketInfo t = store.server.tickets.get(discordId);
+        if (t == null) return;
+        if (guildCache == null) {
+            String[] c = directory.credentials();
+            guildCache = c == null ? "" : c[1];
+        }
+        o.addProperty("ticketAt", t.createdAt);
+        if (!guildCache.isEmpty()) o.addProperty("ticketUrl", "https://discord.com/channels/" + guildCache + "/" + t.channelId);
+    }
+
+    /** Données pour ouvrir un ticket d'absence. Sous verrou en lecture. */
+    public JsonObject absenceInfo(String name, String discordId) {
+        JsonObject o = new JsonObject();
+        PlayerRecord p = findRecord(name);
+        String id = discordId != null && discordId.matches("\\d{15,21}") ? discordId : whitelist.discordOf(name);
+        if (id == null && p != null) id = whitelist.discordOf(p.name);
+        if (id == null) {
+            o.addProperty("error", "Aucun compte Discord lié à " + name + " : impossible d'ouvrir un ticket.");
+            return o;
+        }
+        o.addProperty("discordId", id);
+        o.addProperty("pseudo", p != null && !p.name.isEmpty() ? p.name : name);
+        if (p != null && p.lastSeen > 0) {
+            o.addProperty("days", java.time.temporal.ChronoUnit.DAYS.between(Time.date(p.lastSeen), Time.today()));
+            o.addProperty("last", Time.format(p.lastSeen));
+        } else {
+            o.addProperty("days", -1);
+            o.addProperty("last", "jamais connecté");
+        }
+        return o;
+    }
+
+    private void addDiscordName(JsonObject o, String id) {
+        DiscordDirectory.Member m = directory.member(id);
+        if (m != null) {
+            o.addProperty("discordName", m.display());
+            if (m.username() != null) o.addProperty("discordUser", m.username());
+        }
+    }
+
+    // ================================================================== factions et groupes
+
+    private PlayerRecord findRecord(String name) {
+        if (name == null || name.isBlank()) return null;
+        String n = whitelist.norm(name);
+        PlayerRecord best = null;
+        for (PlayerRecord p : store.players()) {
+            if (p.name.isEmpty() || !whitelist.norm(p.name).equals(n)) continue;
+            if (best == null || p.lastSeen > best.lastSeen) best = p;
+        }
+        return best;
+    }
+
+    /** Ligne de suivi d'un membre : statut, absence, activité, Discord. */
+    private JsonObject memberRow(PlayerRecord p, String fallbackName, String discordId) {
+        int min = StatsConfig.get().contact_after_days;
+        JsonObject e = new JsonObject();
+        e.addProperty("name", p != null && !p.name.isEmpty() ? p.name : fallbackName);
+        if (discordId == null && p != null) discordId = whitelist.discordOf(p.name);
+        if (discordId != null && !discordId.isEmpty()) {
+            e.addProperty("discordId", discordId);
+            addDiscordName(e, discordId);
+            addTicket(e, discordId);
+        }
+        if (p == null) {
+            e.addProperty("status", Activity.Status.JAMAIS.label);
+            e.addProperty("statusCss", Activity.Status.JAMAIS.css);
+            e.addProperty("days", -1);
+            e.addProperty("inactive", true);
+            e.addProperty("lastSeen", 0);
+            return e;
+        }
+        Activity a = Activity.of(p, store.server.trackingStart);
+        e.addProperty("uuid", p.uuid);
+        e.addProperty("online", p.online);
+        e.addProperty("status", a.status.label);
+        e.addProperty("statusCss", a.status.css);
+        e.addProperty("days", a.daysSinceLast);
+        e.addProperty("msSinceLast", a.msSinceLast);
+        e.addProperty("lastSeen", p.lastSeen);
+        e.addProperty("lastSeenEstimated", p.lastSeenEstimated);
+        e.addProperty("activeDays7", a.activeDays7);
+        e.addProperty("activeDays30", a.activeDays30);
+        e.addProperty("play7", a.play7);
+        e.addProperty("play30", a.play30);
+        e.addProperty("avgHoursPerWeek", r2(a.avgHoursPerWeek));
+        e.addProperty("connections", p.connections);
+        VanillaStats v = vanilla.get(p.uuid);
+        e.addProperty("playMs", v == null ? 0 : v.playMs());
+        e.addProperty("inactive", !p.online && (a.daysSinceLast < 0 || a.daysSinceLast >= min));
+        return e;
+    }
+
+    private JsonObject groupJson(String name, String kind, List<JsonObject> rows) {
+        rows.sort(Comparator.<JsonObject>comparingInt(e -> e.has("online") && e.get("online").getAsBoolean() ? 0 : 1)
+                .thenComparing(Comparator.<JsonObject>comparingLong(e -> {
+                    long d = e.get("days").getAsLong();
+                    return d < 0 ? Long.MAX_VALUE : d;
+                }).reversed()));
+        JsonObject g = new JsonObject();
+        g.addProperty("name", name);
+        g.addProperty("kind", kind);
+        int inactive = 0, active = 0, online = 0;
+        JsonArray arr = new JsonArray();
+        for (JsonObject r : rows) {
+            if (r.get("inactive").getAsBoolean()) inactive++;
+            if ("actif".equals(r.get("statusCss").getAsString())) active++;
+            if (r.has("online") && r.get("online").getAsBoolean()) online++;
+            arr.add(r);
+        }
+        g.addProperty("count", rows.size());
+        g.addProperty("inactive", inactive);
+        g.addProperty("active", active);
+        g.addProperty("online", online);
+        g.add("members", arr);
+        return g;
+    }
+
+    public JsonObject factions() {
+        JsonObject o = new JsonObject();
+        JsonArray groups = new JsonArray();
+        for (FactionSource.Faction f : factionSource.factions()) {
+            List<JsonObject> rows = new ArrayList<>();
+            for (FactionSource.Member m : f.members()) {
+                PlayerRecord p = store.player(m.uuid());
+                if (p != null && !listed(p)) continue;
+                if (p == null && whitelist.filtering() && whitelist.discordOf(m.name()) == null && findRecord(m.name()) == null) continue;
+                JsonObject r = memberRow(p, m.name(), null);
+                r.addProperty("grade", m.gradeName());
+                r.addProperty("gradeRank", m.gradeRank());
+                if (m.joinedAt() > 0) r.addProperty("joinedAt", m.joinedAt());
+                rows.add(r);
+            }
+            groups.add(groupJson(f.name(), "faction", rows));
+        }
+        for (String name : StatsConfig.get().manual_groups) {
+            List<JsonObject> rows = new ArrayList<>();
+            for (GroupMember gm : store.server.groups.getOrDefault(name, List.of())) {
+                PlayerRecord p = null;
+                List<String> names = new ArrayList<>(whitelist.namesOf(gm.discordId));
+                if (!gm.minecraft.isEmpty()) names.add(0, gm.minecraft);
+                for (String n : names) {
+                    PlayerRecord c = findRecord(n);
+                    if (c != null && (p == null || c.online || (!p.online && c.lastSeen > p.lastSeen))) p = c;
+                }
+                if (p != null && !listed(p)) continue;
+                String label = !names.isEmpty() ? names.get(0) : gm.label;
+                JsonObject r = memberRow(p, label, gm.discordId.isEmpty() ? null : gm.discordId);
+                r.addProperty("key", gm.discordId.isEmpty() ? "mc:" + gm.minecraft : gm.discordId);
+                r.addProperty("addedAt", gm.addedAt);
+                if (names.size() > 1) r.addProperty("accounts", String.join(" / ", names));
+                if (names.isEmpty()) r.addProperty("noMinecraft", true);
+                rows.add(r);
+            }
+            groups.add(groupJson(name, "manuel", rows));
+        }
+        o.add("groups", groups);
+        o.addProperty("threshold", StatsConfig.get().contact_after_days);
+        o.addProperty("discordMembers", directory.size());
+        o.addProperty("discordError", directory.lastError());
+        return o;
+    }
+
+    /** Sous verrou en écriture. */
+    public JsonObject addToGroup(String group, String value) {
+        List<GroupMember> list = store.server.groups.computeIfAbsent(group, k -> new ArrayList<>());
+        GroupMember gm = new GroupMember();
+        gm.label = value;
+        gm.addedAt = System.currentTimeMillis();
+        String id = directory.findId(value);
+        String msg;
+        if (id != null) {
+            gm.discordId = id;
+            List<String> names = whitelist.namesOf(id);
+            DiscordDirectory.Member m = directory.member(id);
+            String who = m != null ? m.display() : value;
+            msg = names.isEmpty() ? who + " ajouté, mais aucun pseudo Minecraft n'est lié à ce compte Discord (whitelist ou /pseudo)."
+                    : who + " ajouté (" + String.join(" / ", names) + ").";
+        } else {
+            PlayerRecord p = findRecord(value);
+            String d = whitelist.discordOf(value);
+            if (p == null && d == null) {
+                JsonObject err = new JsonObject();
+                err.addProperty("error", "« " + value + " » introuvable : ce n'est ni un membre du Discord, ni un joueur connu du serveur."
+                        + (directory.size() == 0 ? " (La liste des membres Discord n'est pas encore chargée.)" : ""));
+                return err;
+            }
+            if (d != null) gm.discordId = d;
+            gm.minecraft = p != null ? p.name : value;
+            msg = gm.minecraft + " ajouté.";
+        }
+        for (GroupMember x : list) {
+            boolean same = (!gm.discordId.isEmpty() && gm.discordId.equals(x.discordId))
+                    || (!gm.minecraft.isEmpty() && whitelist.norm(gm.minecraft).equals(whitelist.norm(x.minecraft)));
+            if (same) {
+                JsonObject err = new JsonObject();
+                err.addProperty("error", "Ce joueur est déjà dans " + group + ".");
+                return err;
+            }
+        }
+        list.add(gm);
+        JsonObject ok = new JsonObject();
+        ok.addProperty("message", msg);
+        return ok;
+    }
+
+    /** Sous verrou en écriture. */
+    public JsonObject removeFromGroup(String group, String key) {
+        List<GroupMember> list = store.server.groups.getOrDefault(group, new ArrayList<>());
+        boolean removed = list.removeIf(x -> key.equals(x.discordId) || (key.startsWith("mc:") && x.discordId.isEmpty()
+                && whitelist.norm(key.substring(3)).equals(whitelist.norm(x.minecraft))));
+        JsonObject o = new JsonObject();
+        if (!removed) o.addProperty("error", "Membre introuvable dans " + group + ".");
+        else o.addProperty("message", "Retiré de " + group + ".");
         return o;
     }
 

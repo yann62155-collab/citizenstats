@@ -38,6 +38,7 @@ public final class WhitelistSource {
     private volatile Map<String, Entry> allowed = Map.of();
     private volatile Set<String> allowedUuids = Set.of();
     private volatile Map<String, String> discordByName = Map.of();
+    private volatile Map<String, java.util.List<String>> namesByDiscord = Map.of();
     private volatile boolean filtering;
     private volatile String sourceLabel = "aucune";
     private long signature = Long.MIN_VALUE;
@@ -83,6 +84,9 @@ public final class WhitelistSource {
 
     public Entry entryOf(PlayerRecord p) { return p.name.isEmpty() ? null : allowed.get(norm(p.name)); }
 
+    /** Pseudos Minecraft (PC, console) liés à un compte Discord. */
+    public java.util.List<String> namesOf(String discordId) { return discordId == null ? java.util.List.of() : namesByDiscord.getOrDefault(discordId, java.util.List.of()); }
+
     public String discordOf(String name) { return name == null || name.isEmpty() ? null : discordByName.get(norm(name)); }
 
     /** Relit les fichiers s'ils ont changé (appelé chaque minute sur le thread serveur, fichiers de petite taille). */
@@ -97,6 +101,7 @@ public final class WhitelistSource {
         Map<String, Entry> map = new HashMap<>();
         Set<String> uuids = new HashSet<>();
         Map<String, String> discord = new HashMap<>();
+        Map<String, java.util.List<String>> pseudos = new HashMap<>();
         boolean cdInstalled = ModList.get().isLoaded("citizendiscord") && Files.exists(cdWl);
         boolean cdActive = cdInstalled && readBool(cdCfg, "whitelist_active", true);
         boolean opsAllowed = !cdInstalled || readBool(cdCfg, "ops_toujours_autorises", true);
@@ -112,7 +117,10 @@ public final class WhitelistSource {
                         String pseudo = str(o, "pseudo");
                         if (pseudo == null || pseudo.isBlank()) continue;
                         String id = str(o, "discord_id");
-                        if (id != null) discord.put(norm(pseudo), id);
+                        if (id != null) {
+                            discord.put(norm(pseudo), id);
+                            pseudos.computeIfAbsent(id, k -> new java.util.ArrayList<>()).add(pseudo);
+                        }
                         if (cdActive) map.put(norm(pseudo), new Entry(pseudo, id, parseCd(str(o, "ajoute_le")), "Citizen Discord"));
                     }
                 }
@@ -121,7 +129,11 @@ public final class WhitelistSource {
                         if (!l.getValue().isJsonObject()) continue;
                         for (String k : new String[]{"java", "console"}) {
                             String pseudo = str(l.getValue().getAsJsonObject(), k);
-                            if (pseudo != null) discord.putIfAbsent(norm(pseudo), l.getKey());
+                            if (pseudo != null) {
+                                discord.putIfAbsent(norm(pseudo), l.getKey());
+                                java.util.List<String> ls = pseudos.computeIfAbsent(l.getKey(), x -> new java.util.ArrayList<>());
+                                if (ls.stream().noneMatch(n -> norm(n).equals(norm(pseudo)))) ls.add(pseudo);
+                            }
                         }
                     }
                 }
@@ -158,6 +170,9 @@ public final class WhitelistSource {
         allowed = Map.copyOf(map);
         allowedUuids = Set.copyOf(uuids);
         discordByName = Map.copyOf(discord);
+        Map<String, java.util.List<String>> frozen = new HashMap<>();
+        pseudos.forEach((k, v) -> frozen.put(k, java.util.List.copyOf(v)));
+        namesByDiscord = Map.copyOf(frozen);
         filtering = filter;
         if (!label.equals(sourceLabel) || force) CitizenStats.LOGGER.info("Citizen Stats : whitelist suivie : {} ({} joueur(s))", label, map.size());
         sourceLabel = label;

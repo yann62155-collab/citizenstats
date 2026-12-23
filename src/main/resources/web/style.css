@@ -121,6 +121,7 @@ button:hover, .btn:hover { border-color: var(--gold); color: #fff; }
 .btn.on { background: linear-gradient(180deg, #b38b42, #8a6a2c); color: #1a1209; border-color: var(--gold-hi); }
 .btn.small, button.small { font-size: .85rem; padding: .2rem .55rem; }
 .btn.discord { background: var(--discord); border-color: #7983f5; color: #fff; }
+.parch button.absence, button.absence { background: linear-gradient(180deg, #a3312a, #6f1a14); border-color: #c4554c; color: #fff1e6; }
 .btn.ok { background: linear-gradient(180deg, #3f7a3f, #2b5a2b); border-color: #6aa26a; color: #f0ffe8; }
 .parch .btn.ghost, .parch button.ghost { background: transparent; color: var(--ink-soft); border-color: #b9995e; }
 
@@ -187,7 +188,8 @@ tr.click:hover td, tbody tr:hover td { background: rgba(201,164,92,.16); }
 .card .msg { font-style: italic; font-size: .9rem; background: rgba(255,255,255,.55); border-left: 3px solid var(--gold); padding: .35rem .55rem; border-radius: 0 4px 4px 0; }
 .card .acts { display: flex; flex-wrap: wrap; gap: .35rem; }
 .card .nodiscord { font-size: .85rem; color: var(--red); }
-.search { min-width: 220px; }
+.search { min-width: 300px; }
+.scroll td:not(:first-child), .scroll th { white-space: nowrap; }
 
 /* ------------------------------------------------ graphiques */
 svg.chart { width: 100%; height: auto; display: block; }

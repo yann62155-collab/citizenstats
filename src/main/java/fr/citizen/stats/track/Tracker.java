@@ -46,6 +46,9 @@ public final class Tracker {
     private final StatsStore store;
     private final VanillaStatsCache vanilla;
     private final WhitelistSource whitelist = new WhitelistSource();
+    private final DiscordDirectory directory = new DiscordDirectory();
+    private final FactionSource factions;
+    private final DiscordTickets tickets = new DiscordTickets(directory);
     private long nextSample;
     private long nextSave;
     private long nextVanilla;
@@ -57,6 +60,7 @@ public final class Tracker {
         this.server = server;
         this.store = store;
         this.vanilla = vanilla;
+        this.factions = new FactionSource(server.getWorldPath(LevelResource.ROOT));
     }
 
     public StatsStore store() { return store; }
@@ -67,11 +71,18 @@ public final class Tracker {
 
     public WhitelistSource whitelist() { return whitelist; }
 
+    public DiscordDirectory directory() { return directory; }
+
+    public FactionSource factions() { return factions; }
+
+    public DiscordTickets tickets() { return tickets; }
+
     // ------------------------------------------------------------------ démarrage / arrêt
 
     public void start() {
         long now = System.currentTimeMillis();
         whitelist.reload(server, true);
+        factions.reload();
         store.lock.writeLock().lock();
         try {
             recoverAfterCrash(now);
@@ -230,6 +241,8 @@ public final class Tracker {
     /** Whitelist modifiée pendant que le serveur tourne (ajout manuel, Citizen Discord...) : nouveaux profils créés aussitôt. */
     private void checkWhitelist(long now) {
         whitelist.reload(server, false);
+        factions.reload();
+        if (directory.due()) vanilla.runAsync(directory::refresh);
         File file = server.getPlayerList().getWhiteList().getFile();
         if (file == null || !file.exists() || file.lastModified() == whitelistMtime) return;
         store.lock.writeLock().lock();

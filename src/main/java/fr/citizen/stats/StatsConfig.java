@@ -59,6 +59,16 @@ public final class StatsConfig {
     /** Message proposé au staff ({pseudo} et {jours} sont remplacés). */
     public String contact_message = "Salut {pseudo} ! Ça fait {jours} jours qu'on ne t'a pas vu sur Citizen. Tout va bien ? Le royaume t'attend !";
 
+    // --- Factions et groupes (staff) ---
+    /** Groupes dont le responsable ajoute les membres à la main (par pseudo Discord). Les factions de Citizen Factions sont ajoutées toutes seules. */
+    public List<String> manual_groups = new ArrayList<>(List.of("Pyromancie", "Luminomancie", "Hématomancie"));
+
+    // --- Tickets d'absence (Discord) ---
+    /** Catégorie Discord où s'ouvrent les tickets (créée si elle n'existe pas). */
+    public String absence_category = "Absences non justifiées";
+    /** Message posté dans le ticket ({mention}, {pseudo}, {jours}, {derniere}). */
+    public String absence_message = "{mention} Bonjour {pseudo}, nous ne t'avons pas vu sur Citizen depuis **{jours} jours** (dernière connexion : {derniere}). Merci d'expliquer ici la raison de ton absence. Sans réponse de ta part, ton absence sera considérée comme non justifiée.";
+
     // --- Calendrier et rapports ---
     /** Joueurs uniques pour : rouge, orange, vert clair, vert foncé. */
     public List<Integer> calendar_levels = new ArrayList<>(List.of(1, 3, 6, 10));
@@ -85,6 +95,9 @@ public final class StatsConfig {
         if (cfg.extra_bosses == null) cfg.extra_bosses = new ArrayList<>();
         if (cfg.contact_after_days < 1) cfg.contact_after_days = 7;
         if (cfg.contact_message == null) cfg.contact_message = "";
+        if (cfg.manual_groups == null) cfg.manual_groups = new ArrayList<>();
+        if (cfg.absence_category == null || cfg.absence_category.isBlank()) cfg.absence_category = "Absences non justifiées";
+        if (cfg.absence_message == null) cfg.absence_message = "";
         if (cfg.staff_password == null || cfg.staff_password.isBlank()) {
             cfg.staff_password = randomPassword();
             CitizenStats.LOGGER.info("Citizen Stats : mot de passe staff du site généré dans config/citizenstats.json");

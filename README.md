@@ -37,6 +37,11 @@ Staff = permission vanilla niveau 2 (OP) **ou** admin de Citizen Admin s'il est 
 - **Mon registre** (lien privé de `/stats`) : ses propres connexions, absences, historique des sessions, temps par dimension.
 - **Staff** (mot de passe ou `/stats admin`) :
   - **À contacter** : joueurs whitelistés absents depuis 7 jours ou plus (`contact_after_days`), y compris ceux qui n'ont jamais rejoint, avec leur compte Discord (profil, mention et message prêt à copier) et un bouton « contacté » (effacé automatiquement quand le joueur revient). Rien n'est envoyé automatiquement.
+  - **Factions** : une liste par groupe avec, pour chaque membre, le grade, le compte Discord, le statut, la dernière connexion, les jours d'absence, les jours joués sur 7 et 30 jours, le temps de jeu ; filtre « inactifs seulement » et accès à la fiche complète du joueur.
+    - **Dragonniers, Chasseurs de dragon** (et toute autre faction de Citizen Factions) : membres et grades repris **automatiquement** depuis `world/citizenfactions/factions.json` (lecture seule).
+    - **Pyromancie, Luminomancie, Hématomancie** (`manual_groups`) : le responsable ajoute les joueurs avec leur **pseudo Discord** (ou mention, identifiant, voire pseudo Minecraft) ; les comptes Minecraft liés (PC et console) sont retrouvés via la whitelist Discord et `/pseudo`.
+    - Les pseudos Discord viennent de la liste des membres du serveur Discord, lue toutes les 30 minutes avec le bot déjà configuré dans Citizen Discord (aucun réglage supplémentaire, rien n'est modifié sur Discord).
+  - **Bouton « Absence »** (joueurs inactifs, dans « À contacter », « Factions » et « Toutes les absences ») : ouvre sur Discord un ticket privé dans la catégorie « Absences non justifiées » (créée au besoin) avec le joueur mentionné et un message lui demandant de justifier son absence. Le ticket est un salon privé entre le joueur et le staff (administrateurs du Discord). Le panel affiche ensuite « Ticket ouvert » (lien direct) et un bouton « Fermer » qui supprime le salon. Aucun rôle n'est utilisé, créé ni modifié. Le bot de Citizen Discord doit avoir la permission « Gérer les salons ».
   - **Toutes les absences** : statut de chaque joueur (actif / peu actif / absent depuis plusieurs jours / inactif / jamais connecté), fiche complète avec l'historique des sessions, présents de chaque journée.
 
 Seuls les joueurs **actuellement whitelistés** apparaissent dans les listes (classements, recherche, absences, contacts) : un joueur retiré de la whitelist disparaît du site, ses données restent conservées et reviennent s'il est de nouveau autorisé. Les totaux historiques du serveur (morts, blocs, fréquentation) gardent tout le monde.
@@ -79,6 +84,9 @@ Les données privées (connexions, absences, sessions) ne sont jamais montrées 
 | `monthly_active_min_days` | 4 | « joueur actif » dans un rapport mensuel |
 | `contact_after_days` | 7 | absence à partir de laquelle un joueur est proposé « à contacter » |
 | `contact_message` | message type | message proposé au staff (`{pseudo}`, `{jours}`) |
+| `absence_category` | Absences non justifiées | catégorie Discord des tickets d'absence |
+| `absence_message` | message type | message du ticket (`{mention}`, `{pseudo}`, `{jours}`, `{derniere}`) |
+| `manual_groups` | Pyromancie, Luminomancie, Hématomancie | groupes remplis à la main dans l'onglet Factions |
 | `calendar_levels` | [1, 3, 6, 10] | seuils de couleur du calendrier |
 | `low_day_max_players` | 2 | « journée avec peu de connexions » |
 | `extra_bosses` | [] | entités comptées comme boss, ex. `"iceandfire:fire_dragon"` |

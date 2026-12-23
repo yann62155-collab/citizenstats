@@ -467,7 +467,7 @@ function privateBlocks(p, staff) {
       ${tile("Jours actifs", num(a.activeDaysTotal), "depuis l'installation")}
       ${tile("Jours sans connexion", num(a.daysWithoutConnection), "depuis l'installation")}
       ${p.online ? tile("Session en cours", dur(p.sessionMs)) : ""}
-    </div>${staff ? `<p class="muted">UUID : ${esc(p.uuid)} · entrée créée par : ${esc(p.source)}${p.whitelisted === false ? " · <b>n'est plus dans la whitelist</b>" : ""}</p>${discordActions(p.discordId, p.name, null)}` : ""}`) +
+    </div>${staff ? `<p class="muted">UUID : ${esc(p.uuid)} · entrée créée par : ${esc(p.source)}${p.whitelisted === false ? " · <b>n'est plus dans la whitelist</b>" : ""}</p>${discordActions(p.discordId, p.name, null, p.discordName)}` : ""}`) +
     parch("Présence et absences", `<div class="tiles">
       ${tile("Dernière activité", p.online ? "maintenant" : when(p.lastSeen))}
       ${tile("Temps écoulé", absent)}
@@ -502,9 +502,9 @@ let contactQuery = "";
 let contactOnlyDiscord = false;
 let contactShowDone = true;
 
-function discordActions(id, name, message) {
+function discordActions(id, name, message, dname) {
   if (!id) return `<div class="nodiscord">Aucun compte Discord lié (ni whitelist Discord, ni /pseudo).</div>`;
-  return `<div class="acts">
+  return `${dname ? `<div class="meta">Discord : <b>${esc(dname)}</b></div>` : ""}<div class="acts">
     <a class="btn small discord" href="https://discord.com/users/${esc(id)}" target="_blank" rel="noopener">Profil Discord</a>
     <button class="small ghost" data-copy="<@${esc(id)}>" data-what="Mention">Copier la mention</button>
     <button class="small ghost" data-copy="${esc(id)}" data-what="Identifiant">Copier l'ID</button>
@@ -514,6 +514,28 @@ function discordActions(id, name, message) {
 
 function bindCopy() {
   app.querySelectorAll("[data-copy]").forEach(b => b.onclick = ev => { ev.stopPropagation(); copyText(b.dataset.copy, b.dataset.what); });
+  app.querySelectorAll("[data-absence]").forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    const close = b.dataset.action === "fermer";
+    const name = b.dataset.absence;
+    if (!confirm(close ? `Fermer (supprimer) le ticket d'absence de ${name} sur Discord ?`
+      : `Ouvrir un ticket « absence non justifiée » pour ${name} sur Discord ?\nUn salon privé sera créé avec le joueur dans la catégorie des absences.`)) return;
+    b.disabled = true;
+    try {
+      const r = await api("staff/absence", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, discordId: b.dataset.discord || null, action: close ? "fermer" : "ouvrir" }) });
+      toast(r.message);
+      await route();
+    } catch (e) { toast(e.message); b.disabled = false; }
+  });
+  app.querySelectorAll("a[data-stop]").forEach(a => a.onclick = ev => ev.stopPropagation());
+}
+
+/* Bouton « Absence » : ouvre un ticket Discord avec le joueur, ou mène au ticket déjà ouvert. */
+function absenceBtn(m) {
+  if (!m.discordId) return `<span class="muted">pas de Discord</span>`;
+  if (m.ticketUrl) return `<a class="btn small discord" data-stop href="${esc(m.ticketUrl)}" target="_blank" rel="noopener">🎫 Ticket ouvert</a> <button class="small ghost" data-absence="${esc(m.name)}" data-discord="${esc(m.discordId)}" data-action="fermer">Fermer</button>`;
+  return `<button class="small absence" data-absence="${esc(m.name)}" data-discord="${esc(m.discordId)}">⚑ Absence</button>`;
 }
 
 async function pageStaff(sub, arg) {
@@ -523,9 +545,10 @@ async function pageStaff(sub, arg) {
     setTimeout(bindCopy);
     return head("Registre de " + esc(p.name), `<a class="btn" href="#/staff/absences">◀ Retour</a>`) + privateBlocks(p, true);
   }
-  const tab = sub === "absences" ? "absences" : "contacter";
-  const tabs = `<div class="tabs"><a class="btn${tab === "contacter" ? " on" : ""}" href="#/staff">☎ À contacter</a><a class="btn${tab === "absences" ? " on" : ""}" href="#/staff/absences">☾ Toutes les absences</a></div>`;
-  return head("Espace du staff") + tabs + (tab === "absences" ? await staffAbsences() : await staffContacts());
+  const tab = sub === "absences" ? "absences" : sub === "factions" ? "factions" : "contacter";
+  const tabs = `<div class="tabs"><a class="btn${tab === "contacter" ? " on" : ""}" href="#/staff">☎ À contacter</a><a class="btn${tab === "factions" ? " on" : ""}" href="#/staff/factions">⚔ Factions</a><a class="btn${tab === "absences" ? " on" : ""}" href="#/staff/absences">☾ Toutes les absences</a></div>`;
+  const body = tab === "absences" ? await staffAbsences() : tab === "factions" ? await staffFactions(arg) : await staffContacts();
+  return head("Espace du staff") + tabs + body;
 }
 
 async function staffContacts() {
@@ -545,7 +568,8 @@ async function staffContacts() {
       <div>${badge(p.status, p.statusCss)} ${done}</div>
       <div class="meta">${last}<br>Temps de jeu total : ${dur(p.playMs)} · ${p.activeDays30} jour(s) joués sur 30</div>
       ${p.discordId ? `<div class="msg">${esc(p.message)}</div>` : ""}
-      ${discordActions(p.discordId, p.name, p.message)}
+      ${discordActions(p.discordId, p.name, p.message, p.discordName)}
+      <div class="acts">${absenceBtn(p)}</div>
       <div class="acts">${p.contactedAt
         ? `<button class="small ghost" data-contact="${esc(p.key)}" data-done="0">Annuler « contacté »</button>`
         : `<button class="small ok" data-contact="${esc(p.key)}" data-done="1">✔ Marquer comme contacté</button>`}</div>
@@ -582,6 +606,58 @@ async function staffContacts() {
       </div>${cards ? `<div class="cards">${cards}</div>` : `<p class="empty" style="color:var(--ink-soft)">Personne à contacter : tous les joueurs whitelistés sont venus ces ${o.threshold} derniers jours.</p>`}`);
 }
 
+let factionInactiveOnly = false;
+async function staffFactions(selected) {
+  const o = await api("staff/factions");
+  if (!o.groups.length) return parch("", `<p class="empty" style="color:var(--ink-soft)">Aucune faction ni aucun groupe.</p>`);
+  const sel = o.groups.find(g => g.name === selected) || o.groups[0];
+  const chooser = `<div class="chips">${o.groups.map(g => `<a class="btn small${g === sel ? " on" : ""}" href="#/staff/factions/${encodeURIComponent(g.name)}">${g.kind === "faction" ? "⚔" : "✹"} ${esc(g.name)} <span class="muted" style="color:inherit">(${g.count}${g.inactive ? ` · ${g.inactive} inactif${g.inactive > 1 ? "s" : ""}` : ""})</span></a>`).join("")}</div>`;
+  const rows = sel.members.filter(m => !factionInactiveOnly || m.inactive).map(m => `<tr class="${m.uuid ? "click" : ""}"${m.uuid ? ` data-href="#/staff/joueur/${m.uuid}"` : ""}>
+      <td><b>${esc(m.name)}</b>${m.accounts ? `<br><span class="muted">${esc(m.accounts)}</span>` : ""}${m.noMinecraft ? `<br><span class="muted">aucun pseudo Minecraft lié</span>` : ""}</td>
+      ${sel.kind === "faction" ? `<td>${esc(m.grade || "—")}</td>` : ""}
+      <td>${m.discordId ? `<button class="small ghost" data-copy="<@${esc(m.discordId)}>" data-what="Mention">@ ${esc(m.discordName || "Discord")}</button>` : `<span class="muted">—</span>`}</td>
+      <td>${badge(m.status, m.statusCss)}</td>
+      <td class="n">${m.online ? "—" : m.days >= 0 ? `<b${m.inactive ? ' style="color:var(--blood)"' : ""}>${m.days} j</b>` : "—"}</td>
+      <td>${m.inactive || m.ticketUrl ? absenceBtn(m) : ""}</td>
+      <td>${m.online ? "en jeu" : when(m.lastSeen)}${m.lastSeenEstimated ? ` <span class="muted">*</span>` : ""}</td>
+      <td class="n">${m.activeDays7 ?? "—"}</td><td class="n">${m.activeDays30 ?? "—"}</td>
+      <td class="n">${m.play30 != null ? dur(m.play30) : "—"}</td><td class="n">${m.avgHoursPerWeek != null ? dec(m.avgHoursPerWeek, 1) + " h" : "—"}</td>
+      <td class="n">${m.playMs != null ? dur(m.playMs) : "—"}</td>
+      ${sel.kind === "manuel" ? `<td><button class="small ghost" data-remove="${esc(m.key)}" data-name="${esc(m.name)}">Retirer</button></td>` : ""}
+    </tr>`).join("");
+  const addForm = sel.kind === "manuel" ? `<form id="gadd" class="chips"><input id="gval" class="search" placeholder="Pseudo Discord (ou pseudo Minecraft)" autocomplete="off"><button class="ok">✚ Ajouter à ${esc(sel.name)}</button><span id="gmsg" class="muted"></span></form>
+      ${o.discordMembers ? `<p class="muted">${o.discordMembers} membres Discord connus (liste mise à jour toutes les 30 minutes). On peut aussi coller une mention ou un identifiant Discord.</p>` : `<p class="muted">Liste des membres Discord indisponible${o.discordError ? " (" + esc(o.discordError) + ")" : ""} : ajoute les joueurs par leur pseudo Minecraft en attendant.</p>`}` : "";
+  setTimeout(() => {
+    bindCopy();
+    const cb = document.getElementById("finact");
+    cb.onchange = () => { factionInactiveOnly = cb.checked; route(); };
+    app.querySelectorAll("[data-remove]").forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      if (!confirm(`Retirer ${b.dataset.name} de ${sel.name} ?`)) return;
+      try { const r = await api("staff/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ group: sel.name, action: "retirer", value: b.dataset.remove }) }); toast(r.message); route(); }
+      catch (e) { toast(e.message); }
+    });
+    const f = document.getElementById("gadd");
+    if (f) f.onsubmit = async ev => {
+      ev.preventDefault();
+      const v = document.getElementById("gval").value.trim();
+      if (!v) return;
+      try { const r = await api("staff/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ group: sel.name, action: "ajouter", value: v }) }); toast(r.message); await route(); }
+      catch (e) { document.getElementById("gmsg").textContent = e.message; }
+    };
+  });
+  const head2 = sel.kind === "faction" ? "Membres ajoutés automatiquement depuis Citizen Factions" : "Membres ajoutés par le responsable";
+  return chooser + `<div class="hero">
+      ${kpi(sel.kind === "faction" ? "⚔" : "✹", sel.name, num(sel.count), sel.kind === "faction" ? "membres de la faction" : "membres suivis")}
+      ${kpi("☼", "Actifs", num(sel.active))}
+      ${kpi("☾", "Inactifs", num(sel.inactive), `absents depuis ${o.threshold} jours ou plus`, sel.inactive ? "alert" : "")}
+      ${kpi("●", "En jeu", num(sel.online))}
+    </div>` + parch(esc(head2), `${addForm}<div class="chips"><label><input type="checkbox" id="finact"${factionInactiveOnly ? " checked" : ""}> inactifs seulement (${o.threshold} j et plus)</label></div>
+      ${rows ? `<div class="scroll"><table><thead><tr><th>Joueur</th>${sel.kind === "faction" ? "<th>Grade</th>" : ""}<th>Discord</th><th>Statut</th><th class="n">Absent depuis</th><th>Absence</th><th>Dernière connexion</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Temps 30 j</th><th class="n">Moy./sem.</th><th class="n">Temps total</th>${sel.kind === "manuel" ? "<th></th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<p class="muted">${sel.count ? "Aucun membre inactif." : sel.kind === "manuel" ? "Aucun membre : ajoute-les avec leur pseudo Discord." : "Aucun membre dans cette faction."}</p>`}
+      <p class="muted">Clique sur un joueur pour voir toutes ses données (sessions, absences, statistiques). * = dernière connexion retrouvée dans les fichiers Minecraft.</p>`);
+}
+
 async function staffAbsences() {
   const o = await api("staff/absences");
   const chips = Object.entries(o.counts).map(([k, v]) => `<span class="chip badge ${cssOf(k)}${staffFilter === k ? " on" : ""}" data-f="${esc(k)}">${esc(k)} : ${v}</span>`).join("");
@@ -591,13 +667,14 @@ async function staffAbsences() {
     <td>${p.online ? "en jeu" : when(p.lastSeen)}${p.lastSeenEstimated ? ` <span class="muted" title="retrouvée dans les fichiers Minecraft">*</span>` : ""}</td><td class="n">${p.online ? "—" : p.msSinceLast >= 0 ? dur(p.msSinceLast) : "—"}</td>
     <td class="n">${p.daysSinceLast >= 0 ? p.daysSinceLast : "—"}</td><td class="n">${p.activeDays7}</td><td class="n">${p.activeDays30}</td><td class="n">${p.inactiveDays30}</td>
     <td class="n">${dec(p.avgHoursPerWeek, 1)} h</td><td class="n">${dec(p.avgHoursPerMonth, 1)} h</td>
-    <td>${p.discordId ? `<button class="small ghost" data-copy="<@${esc(p.discordId)}>" data-what="Mention">@ Discord</button>` : `<span class="muted">—</span>`}</td></tr>`).join("");
+    <td>${p.discordId ? `<button class="small ghost" data-copy="<@${esc(p.discordId)}>" data-what="Mention">@ ${esc(p.discordName || "Discord")}</button>` : `<span class="muted">—</span>`}</td>
+    <td>${p.daysSinceLast >= 7 || p.ticketUrl ? absenceBtn(p) : ""}</td></tr>`).join("");
   setTimeout(() => {
     bindCopy();
     app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); });
   });
   return `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée. Whitelist suivie : ${esc(o.whitelistSource)} ; les joueurs qui n'y sont plus sont retirés de la liste. * = dernière connexion retrouvée dans les fichiers Minecraft.</p>` +
-    parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th><th>Absence</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 function cssOf(label) {
   return ({ "Actif": "actif", "Peu actif": "peu", "Absent depuis plusieurs jours": "absent", "Inactif": "inactif" })[label] || "jamais";

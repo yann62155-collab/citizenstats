@@ -134,6 +134,8 @@ public final class StatsStore {
         ServerRecord s = readJson(dir.resolve("server.json"), ServerRecord.class);
         server = s == null ? new ServerRecord() : s;
         if (server.contacted == null) server.contacted = new HashMap<>();
+        if (server.groups == null) server.groups = new java.util.LinkedHashMap<>();
+        if (server.tickets == null) server.tickets = new HashMap<>();
 
         Map<String, PlayerRecord> loaded = readJson(dir.resolve("players.json"), PLAYERS_TYPE);
         if (loaded != null) {
