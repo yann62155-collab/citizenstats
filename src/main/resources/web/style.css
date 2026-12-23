@@ -168,6 +168,7 @@ tr.click:hover td, tbody tr:hover td { background: rgba(201,164,92,.16); }
 .badge.absent { color: #7a3a10; border-color: var(--orange); background: #f6d7b5; }
 .badge.inactif { color: #6e1a14; border-color: var(--red); background: #f1c9c3; }
 .badge.jamais { color: #4a4a4a; border-color: var(--grey); background: #e3dfd6; }
+.badge.justifie { color: #23406b; border-color: #4a6fa5; background: #d9e4f3; }
 .badge.done { color: #1f5323; border-color: #2f6b33; background: #e2f1dc; }
 .up { color: #2f6b33; font-weight: 600; }
 .down { color: var(--red); font-weight: 600; }

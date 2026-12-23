@@ -25,7 +25,7 @@ import java.util.Map;
  * Sert à afficher les pseudos Discord et à retrouver un membre à partir de son pseudo Discord.
  */
 public final class DiscordDirectory {
-    public record Member(String id, String username, String globalName, String nick) {
+    public record Member(String id, String username, String globalName, String nick, java.util.Set<String> roles) {
         public String display() {
             String best = nick != null ? nick : globalName != null ? globalName : username;
             return best == null ? id : best;
@@ -34,7 +34,7 @@ public final class DiscordDirectory {
 
     private static final String API = "https://discord.com/api/v10";
     private static final Path CONFIG = Path.of("config", "citizendiscord", "config.json");
-    private static final long REFRESH_MS = 30 * 60_000L;
+    private static final long REFRESH_MS = 5 * 60_000L;
 
     private volatile Map<String, Member> byId = Map.of();
     private volatile Map<String, String> idByName = Map.of();
@@ -45,6 +45,11 @@ public final class DiscordDirectory {
     public Member member(String id) { return id == null ? null : byId.get(id); }
 
     public int size() { return byId.size(); }
+
+    public java.util.Collection<Member> members() { return byId.values(); }
+
+    /** Vrai si la dernière lecture de la liste des membres a réussi. */
+    public boolean loaded() { return !byId.isEmpty() && lastError.isEmpty(); }
 
     public String lastError() { return lastError; }
 
@@ -158,7 +163,9 @@ public final class DiscordDirectory {
                     JsonObject u = m.getAsJsonObject("user");
                     if (u == null || (u.has("bot") && u.get("bot").getAsBoolean())) continue;
                     String id = str(u, "id");
-                    Member mem = new Member(id, str(u, "username"), str(u, "global_name"), str(m, "nick"));
+                    java.util.Set<String> roles = new java.util.HashSet<>();
+                    if (m.has("roles") && m.get("roles").isJsonArray()) for (JsonElement r : m.getAsJsonArray("roles")) roles.add(r.getAsString());
+                    Member mem = new Member(id, str(u, "username"), str(u, "global_name"), str(m, "nick"), java.util.Set.copyOf(roles));
                     ids.put(id, mem);
                     for (String n : new String[]{mem.username(), mem.globalName(), mem.nick()}) {
                         if (n != null && !n.isBlank()) names.putIfAbsent(n.trim().toLowerCase(Locale.ROOT), id);

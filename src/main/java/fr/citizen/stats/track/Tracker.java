@@ -49,6 +49,7 @@ public final class Tracker {
     private final DiscordDirectory directory = new DiscordDirectory();
     private final FactionSource factions;
     private final DiscordTickets tickets = new DiscordTickets(directory);
+    private final AbsenceManager absences;
     private long nextSample;
     private long nextSave;
     private long nextVanilla;
@@ -61,6 +62,7 @@ public final class Tracker {
         this.store = store;
         this.vanilla = vanilla;
         this.factions = new FactionSource(server.getWorldPath(LevelResource.ROOT));
+        this.absences = new AbsenceManager(store, directory);
     }
 
     public StatsStore store() { return store; }
@@ -76,6 +78,8 @@ public final class Tracker {
     public FactionSource factions() { return factions; }
 
     public DiscordTickets tickets() { return tickets; }
+
+    public AbsenceManager absences() { return absences; }
 
     // ------------------------------------------------------------------ démarrage / arrêt
 
@@ -103,6 +107,7 @@ public final class Tracker {
         nextVanilla = now + StatsConfig.get().vanilla_refresh_minutes * MINUTE;
         store.saveAsync();
         vanilla.refreshAsync();
+        absences.start();
     }
 
     public void stop() {
@@ -120,6 +125,7 @@ public final class Tracker {
         } finally {
             store.lock.writeLock().unlock();
         }
+        absences.stop();
         store.saveAndClose();
         store.clearHeartbeat();
         vanilla.close();
@@ -242,7 +248,10 @@ public final class Tracker {
     private void checkWhitelist(long now) {
         whitelist.reload(server, false);
         factions.reload();
-        if (directory.due()) vanilla.runAsync(directory::refresh);
+        if (directory.due()) vanilla.runAsync(() -> {
+            directory.refresh();
+            absences.sync();
+        });
         File file = server.getPlayerList().getWhiteList().getFile();
         if (file == null || !file.exists() || file.lastModified() == whitelistMtime) return;
         store.lock.writeLock().lock();
@@ -310,6 +319,12 @@ public final class Tracker {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         long now = System.currentTimeMillis();
         StatsConfig cfg = StatsConfig.get();
+        if (cfg.absent_blocks_login && absences.isAbsent(whitelist.discordOf(p.getGameProfile().getName()))) {
+            p.connection.disconnect(net.minecraft.network.chat.Component.literal("Tu es en absence justifiée sur Citizen (grade « " + cfg.absent_role_name + " » sur Discord).\n\n"
+                    + "Pour revenir, va sur le Discord dans le salon #" + cfg.absent_return_channel + " et clique sur ✅, puis reconnecte-toi."));
+            CitizenStats.LOGGER.info("Citizen Stats : connexion refusée à {} (absence justifiée en cours)", p.getGameProfile().getName());
+            return;
+        }
         store.lock.writeLock().lock();
         try {
             PlayerRecord r = store.getOrCreate(p.getStringUUID(), p.getGameProfile().getName(), now, "connexion");

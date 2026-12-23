@@ -41,6 +41,7 @@ public final class WebServer {
     private final StatsStore store;
     private final Reports reports;
     private final fr.citizen.stats.track.DiscordTickets tickets;
+    private final fr.citizen.stats.track.AbsenceManager absences;
     private HttpServer http;
     private ExecutorService pool;
     private final Map<String, byte[]> assets = new HashMap<>();
@@ -53,6 +54,7 @@ public final class WebServer {
         this.store = store;
         this.reports = new Reports(store, vanilla, tracker.whitelist(), tracker.factions(), tracker.directory());
         this.tickets = tracker.tickets();
+        this.absences = tracker.absences();
     }
 
     public void start() {
@@ -163,6 +165,13 @@ public final class WebServer {
                         return;
                     }
                     absence(ex);
+                }
+                case "staff/justify" -> {
+                    if (level < STAFF) {
+                        sendJson(ex, 403, error("Réservé au staff."));
+                        return;
+                    }
+                    justify(ex);
                 }
                 case "staff/group" -> {
                     if (level < STAFF) {
@@ -343,6 +352,72 @@ public final class WebServer {
             sendJson(ex, 200, out);
         } catch (fr.citizen.stats.track.DiscordDirectory.DiscordException e) {
             CitizenStats.LOGGER.warn("Citizen Stats : ticket d'absence impossible ({} {})", e.status, e.getMessage());
+            sendJson(ex, 502, error(fr.citizen.stats.track.DiscordTickets.explain(e)));
+        }
+    }
+
+    /** Absence justifiée : donner ou retirer le grade Absent, ou marquer comme vérifiée. */
+    private void justify(HttpExchange ex) throws IOException {
+        JsonObject req;
+        try {
+            req = JsonParser.parseString(new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (Exception e) {
+            sendJson(ex, 400, error("Requête invalide"));
+            return;
+        }
+        String action = req.has("action") ? req.get("action").getAsString() : "";
+        String name = req.has("name") ? req.get("name").getAsString().trim() : "";
+        String discordId = req.has("discordId") && !req.get("discordId").isJsonNull() ? req.get("discordId").getAsString().trim() : null;
+        String returnDate = req.has("returnDate") && !req.get("returnDate").isJsonNull() ? req.get("returnDate").getAsString().trim() : null;
+        String reason = req.has("reason") && !req.get("reason").isJsonNull() ? req.get("reason").getAsString().trim() : "";
+        if (returnDate != null && !returnDate.isEmpty()) {
+            try {
+                LocalDate.parse(returnDate);
+            } catch (Exception e) {
+                sendJson(ex, 400, error("Date de retour invalide"));
+                return;
+            }
+        }
+        if (reason.length() > 200) reason = reason.substring(0, 200);
+        JsonObject info;
+        store.lock.readLock().lock();
+        try {
+            info = discordId != null && discordId.matches("\\d{15,21}") && name.isEmpty() ? null : reports.absenceInfo(name.isEmpty() ? discordId : name, discordId);
+        } finally {
+            store.lock.readLock().unlock();
+        }
+        String id = info == null ? discordId : info.has("discordId") ? info.get("discordId").getAsString() : null;
+        if (id == null) {
+            sendJson(ex, 400, info != null && info.has("error") ? info : error("Aucun compte Discord lié à ce joueur."));
+            return;
+        }
+        String pseudo = info != null && info.has("pseudo") ? info.get("pseudo").getAsString() : name;
+        JsonObject out = new JsonObject();
+        try {
+            switch (action) {
+                case "donner" -> {
+                    absences.give(id, pseudo, returnDate, reason);
+                    out.addProperty("message", pseudo + " est en absence justifiée (grade Absent donné sur Discord).");
+                }
+                case "retirer" -> {
+                    absences.remove(id);
+                    out.addProperty("message", "Absence justifiée terminée pour " + pseudo + ".");
+                }
+                case "verifie" -> {
+                    if (!absences.checked(id, returnDate)) {
+                        sendJson(ex, 400, error("Ce joueur n'est pas en absence justifiée."));
+                        return;
+                    }
+                    out.addProperty("message", "Absence vérifiée : prochaine vérification dans " + StatsConfig.get().absence_check_days + " jours.");
+                }
+                default -> {
+                    sendJson(ex, 400, error("Action inconnue"));
+                    return;
+                }
+            }
+            sendJson(ex, 200, out);
+        } catch (fr.citizen.stats.track.DiscordDirectory.DiscordException e) {
+            CitizenStats.LOGGER.warn("Citizen Stats : grade Absent impossible ({} {})", e.status, e.getMessage());
             sendJson(ex, 502, error(fr.citizen.stats.track.DiscordTickets.explain(e)));
         }
     }

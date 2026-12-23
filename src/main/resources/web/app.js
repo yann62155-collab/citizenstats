@@ -529,6 +529,54 @@ function bindCopy() {
     } catch (e) { toast(e.message); b.disabled = false; }
   });
   app.querySelectorAll("a[data-stop]").forEach(a => a.onclick = ev => ev.stopPropagation());
+  bindJustify();
+}
+
+/* Date saisie en JJ/MM/AAAA → AAAA-MM-JJ ; "" si vide ; null si annulé ou invalide. */
+function askDate(message, current) {
+  const cur = current ? current.split("-").reverse().join("/") : "";
+  const v = prompt(message + "\n(JJ/MM/AAAA, laisser vide si inconnue)", cur);
+  if (v === null) return null;
+  const t = v.trim();
+  if (!t) return "";
+  const m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  if (!m) { toast("Date invalide : utilise JJ/MM/AAAA"); return null; }
+  return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+const dateFrIso = iso => iso ? iso.split("-").reverse().join("/") : "";
+
+async function justifyAction(action, name, discordId, extra = {}) {
+  try {
+    const r = await api("staff/justify", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ action, name, discordId }, extra)) });
+    toast(r.message);
+    await route();
+  } catch (e) { toast(e.message); }
+}
+
+function bindJustify() {
+  app.querySelectorAll("[data-justify]").forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    const name = b.dataset.justify, id = b.dataset.discord || null, action = b.dataset.action;
+    if (action === "donner") {
+      const date = askDate(`Absence justifiée pour ${name}.\nLe grade Absent lui sera donné sur Discord et il ne pourra plus se connecter jusqu'à son retour.\nDate de retour prévue ?`, "");
+      if (date === null) return;
+      const reason = prompt("Motif (facultatif) :", "") ?? "";
+      justifyAction("donner", name, id, { returnDate: date, reason });
+    } else if (action === "verifie") {
+      const date = askDate(`Absence de ${name} vérifiée.\nNouvelle date de retour prévue ?`, b.dataset.date || "");
+      if (date === null) return;
+      justifyAction("verifie", name, id, { returnDate: date });
+    } else if (confirm(`Retirer l'absence justifiée de ${name} ? Le grade Absent sera retiré sur Discord.`)) {
+      justifyAction("retirer", name, id);
+    }
+  });
+}
+
+function justifyBtn(m) {
+  if (!m.discordId) return "";
+  if (m.justified) return `<span class="badge justifie">🕊 Justifiée${m.returnDate ? " · retour " + dateFrIso(m.returnDate) : ""}</span>${m.needsCheck ? ` <span class="badge inactif">À vérifier</span>` : ""}`;
+  return `<button class="small ghost" data-justify="${esc(m.name)}" data-discord="${esc(m.discordId)}" data-action="donner">🕊 Justifiée</button>`;
 }
 
 /* Bouton « Absence » : ouvre un ticket Discord avec le joueur, ou mène au ticket déjà ouvert. */
@@ -569,7 +617,7 @@ async function staffContacts() {
       <div class="meta">${last}<br>Temps de jeu total : ${dur(p.playMs)} · ${p.activeDays30} jour(s) joués sur 30</div>
       ${p.discordId ? `<div class="msg">${esc(p.message)}</div>` : ""}
       ${discordActions(p.discordId, p.name, p.message, p.discordName)}
-      <div class="acts">${absenceBtn(p)}</div>
+      ${p.discordId ? `<div class="acts">${absenceBtn(p)} ${justifyBtn(p)}</div>` : ""}
       <div class="acts">${p.contactedAt
         ? `<button class="small ghost" data-contact="${esc(p.key)}" data-done="0">Annuler « contacté »</button>`
         : `<button class="small ok" data-contact="${esc(p.key)}" data-done="1">✔ Marquer comme contacté</button>`}</div>
@@ -592,12 +640,29 @@ async function staffContacts() {
   });
   const filterNote = o.filtering ? `Whitelist suivie : <b>${esc(o.whitelistSource)}</b>. Les joueurs retirés de la whitelist n'apparaissent plus.`
     : `Aucune whitelist active : tous les joueurs connus sont listés.`;
+  const just = o.justified || [];
+  const toCheck = just.filter(j => j.needsCheck).length;
+  const jrows = just.map(j => `<tr class="${j.uuid ? "click" : ""}"${j.uuid ? ` data-href="#/staff/joueur/${esc(j.uuid)}"` : ""}>
+      <td><b>${esc(j.name)}</b>${j.source === "discord" ? `<br><span class="muted">grade donné sur Discord</span>` : ""}</td>
+      <td>${j.discordName ? esc(j.discordName) : `<span class="muted">${esc(j.discordId)}</span>`}</td>
+      <td>${when(j.since)}<br><span class="muted">il y a ${j.days} j</span></td>
+      <td>${j.returnDate ? dateFrIso(j.returnDate) : `<span class="muted">inconnue</span>`}</td>
+      <td>${j.reason ? esc(j.reason) : `<span class="muted">—</span>`}</td>
+      <td>${j.needsCheck ? `<span class="badge inactif">À vérifier</span>` : `<span class="badge justifie">OK</span>`}</td>
+      <td><button class="small ok" data-justify="${esc(j.name)}" data-discord="${esc(j.discordId)}" data-action="verifie" data-date="${esc(j.returnDate || "")}">✔ Vérifié</button>
+          <button class="small ghost" data-justify="${esc(j.name)}" data-discord="${esc(j.discordId)}" data-action="retirer">Retirer</button></td></tr>`).join("");
+  const justBlock = parch(`🕊 Absences justifiées (${just.length})`, just.length
+    ? `<p class="muted">Ces joueurs ont le grade Absent sur Discord : ils ne sont pas proposés « à contacter » et ne peuvent pas se connecter. Ils retirent eux-mêmes leur absence dans le salon de retour en cliquant sur ✅. Au bout de ${o.checkDays} jours (ou après la date de retour prévue), le panel demande de vérifier la date de retour.</p>
+       <div class="scroll"><table><thead><tr><th>Joueur</th><th>Discord</th><th>Depuis</th><th>Retour prévu</th><th>Motif</th><th>Suivi</th><th></th></tr></thead><tbody>${jrows}</tbody></table></div>`
+    : `<p class="muted">Aucune absence justifiée. Utilise le bouton « 🕊 Justifiée » sur un joueur, ou donne-lui le grade Absent sur Discord.</p>`);
   return `<div class="hero">
       ${kpi("☎", "À contacter", num(todo.length), `absents depuis ${o.threshold} jours ou plus`, todo.length ? "alert" : "")}
+      ${kpi("🕊", "Absences justifiées", num(just.length), toCheck ? `${toCheck} à vérifier` : "aucune à vérifier", toCheck ? "alert" : "")}
       ${kpi("✔", "Déjà contactés", num(o.contacted))}
       ${kpi("☁", "Avec un compte Discord", num(o.withDiscord), `sur ${num(all.length)} joueurs listés`)}
       ${kpi("✚", "Jamais connectés", num(never), "whitelistés mais jamais venus")}
     </div>
+    ${justBlock}
     <p class="note">${filterNote} Ces propositions sont informatives : rien n'est envoyé automatiquement. « Contacté » disparaît dès que le joueur revient.</p>` +
     parch("Joueurs inactifs à contacter", `<div class="chips">
         <input id="cq" class="search" placeholder="Rechercher un pseudo" value="${esc(contactQuery)}">
@@ -618,7 +683,7 @@ async function staffFactions(selected) {
       <td>${m.discordId ? `<button class="small ghost" data-copy="<@${esc(m.discordId)}>" data-what="Mention">@ ${esc(m.discordName || "Discord")}</button>` : `<span class="muted">—</span>`}</td>
       <td>${badge(m.status, m.statusCss)}</td>
       <td class="n">${m.online ? "—" : m.days >= 0 ? `<b${m.inactive ? ' style="color:var(--blood)"' : ""}>${m.days} j</b>` : "—"}</td>
-      <td>${m.inactive || m.ticketUrl ? absenceBtn(m) : ""}</td>
+      <td>${m.justified ? justifyBtn(m) : m.inactive || m.ticketUrl ? absenceBtn(m) + " " + justifyBtn(m) : ""}</td>
       <td>${m.online ? "en jeu" : when(m.lastSeen)}${m.lastSeenEstimated ? ` <span class="muted">*</span>` : ""}</td>
       <td class="n">${m.activeDays7 ?? "—"}</td><td class="n">${m.activeDays30 ?? "—"}</td>
       <td class="n">${m.play30 != null ? dur(m.play30) : "—"}</td><td class="n">${m.avgHoursPerWeek != null ? dec(m.avgHoursPerWeek, 1) + " h" : "—"}</td>
@@ -668,7 +733,7 @@ async function staffAbsences() {
     <td class="n">${p.daysSinceLast >= 0 ? p.daysSinceLast : "—"}</td><td class="n">${p.activeDays7}</td><td class="n">${p.activeDays30}</td><td class="n">${p.inactiveDays30}</td>
     <td class="n">${dec(p.avgHoursPerWeek, 1)} h</td><td class="n">${dec(p.avgHoursPerMonth, 1)} h</td>
     <td>${p.discordId ? `<button class="small ghost" data-copy="<@${esc(p.discordId)}>" data-what="Mention">@ ${esc(p.discordName || "Discord")}</button>` : `<span class="muted">—</span>`}</td>
-    <td>${p.daysSinceLast >= 7 || p.ticketUrl ? absenceBtn(p) : ""}</td></tr>`).join("");
+    <td>${p.justified ? justifyBtn(p) : p.daysSinceLast >= 7 || p.ticketUrl ? absenceBtn(p) + " " + justifyBtn(p) : ""}</td></tr>`).join("");
   setTimeout(() => {
     bindCopy();
     app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); });
@@ -677,7 +742,7 @@ async function staffAbsences() {
     parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th><th>Absence</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 function cssOf(label) {
-  return ({ "Actif": "actif", "Peu actif": "peu", "Absent depuis plusieurs jours": "absent", "Inactif": "inactif" })[label] || "jamais";
+  return ({ "Actif": "actif", "Peu actif": "peu", "Absent depuis plusieurs jours": "absent", "Inactif": "inactif", "Absent justifié": "justifie" })[label] || "jamais";
 }
 
 function pageConnexion(expired) {

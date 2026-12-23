@@ -802,6 +802,11 @@ public final class Reports {
                 e.addProperty("discordId", d);
                 addDiscordName(e, d);
                 addTicket(e, d);
+                if (store.server.justified.containsKey(d)) {
+                    markJustified(e, d);
+                    counts.merge("Absent justifié", 1, Integer::sum);
+                    counts.merge(a.status.label, -1, Integer::sum);
+                }
             }
             arr.add(e);
             counts.merge(a.status.label, 1, Integer::sum);
@@ -830,6 +835,7 @@ public final class Reports {
         o.addProperty("filtering", whitelist.filtering());
         JsonObject c = new JsonObject();
         for (Activity.Status s : Activity.Status.values()) c.addProperty(s.label, counts.getOrDefault(s.label, 0));
+        c.addProperty("Absent justifié", counts.getOrDefault("Absent justifié", 0));
         o.add("counts", c);
         return o;
     }
@@ -897,6 +903,10 @@ public final class Reports {
             if (w.addedAt() > 0) e.addProperty("addedAt", w.addedAt());
             rows.add(e);
         }
+        rows.removeIf(e -> {
+            String d = whitelist.discordOf(e.get("name").getAsString());
+            return d != null && store.server.justified.containsKey(d);
+        });
         for (JsonObject e : rows) {
             String name = e.get("name").getAsString();
             String d = whitelist.discordOf(name);
@@ -920,6 +930,8 @@ public final class Reports {
         rows.forEach(arr::add);
         JsonObject o = new JsonObject();
         o.add("players", arr);
+        o.add("justified", justifiedList());
+        o.addProperty("checkDays", cfg.absence_check_days);
         o.addProperty("threshold", min);
         o.addProperty("withDiscord", withDiscord);
         o.addProperty("contacted", contacted);
@@ -1023,7 +1035,66 @@ public final class Reports {
         VanillaStats v = vanilla.get(p.uuid);
         e.addProperty("playMs", v == null ? 0 : v.playMs());
         e.addProperty("inactive", !p.online && (a.daysSinceLast < 0 || a.daysSinceLast >= min));
+        markJustified(e, discordId);
         return e;
+    }
+
+    /** Joueur en absence justifiée : statut dédié, n'est plus compté comme inactif. */
+    private void markJustified(JsonObject e, String discordId) {
+        if (discordId == null) return;
+        fr.citizen.stats.data.JustifiedAbsence j = store.server.justified.get(discordId);
+        if (j == null) return;
+        e.addProperty("justified", true);
+        e.addProperty("status", "Absent justifié");
+        e.addProperty("statusCss", "justifie");
+        e.addProperty("inactive", false);
+        e.addProperty("justifiedSince", j.since);
+        if (!j.returnDate.isEmpty()) e.addProperty("returnDate", j.returnDate);
+        e.addProperty("needsCheck", needsCheck(j));
+    }
+
+    private boolean needsCheck(fr.citizen.stats.data.JustifiedAbsence j) {
+        long days = StatsConfig.get().absence_check_days;
+        if (System.currentTimeMillis() - Math.max(j.lastCheck, j.since) >= days * 86_400_000L) return true;
+        if (!j.returnDate.isEmpty()) {
+            try {
+                return LocalDate.parse(j.returnDate).isBefore(Time.today());
+            } catch (Exception ignored) { }
+        }
+        return false;
+    }
+
+    /** Liste des absences justifiées pour le staff. */
+    private JsonArray justifiedList() {
+        JsonArray arr = new JsonArray();
+        List<fr.citizen.stats.data.JustifiedAbsence> list = new ArrayList<>(store.server.justified.values());
+        list.sort(Comparator.comparingLong(j -> j.since));
+        for (fr.citizen.stats.data.JustifiedAbsence j : list) {
+            JsonObject e = new JsonObject();
+            PlayerRecord p = null;
+            for (String n : whitelist.namesOf(j.discordId)) {
+                PlayerRecord c = findRecord(n);
+                if (c != null && (p == null || c.lastSeen > p.lastSeen)) p = c;
+            }
+            if (p == null) p = findRecord(j.name);
+            if (p != null && !listed(p)) continue;
+            e.addProperty("name", p != null ? p.name : j.name);
+            if (p != null) {
+                e.addProperty("uuid", p.uuid);
+                e.addProperty("lastSeen", p.lastSeen);
+            }
+            e.addProperty("discordId", j.discordId);
+            addDiscordName(e, j.discordId);
+            e.addProperty("since", j.since);
+            e.addProperty("days", java.time.temporal.ChronoUnit.DAYS.between(Time.date(j.since), Time.today()));
+            if (!j.returnDate.isEmpty()) e.addProperty("returnDate", j.returnDate);
+            if (!j.reason.isEmpty()) e.addProperty("reason", j.reason);
+            e.addProperty("lastCheck", j.lastCheck);
+            e.addProperty("source", j.source);
+            e.addProperty("needsCheck", needsCheck(j));
+            arr.add(e);
+        }
+        return arr;
     }
 
     private JsonObject groupJson(String name, String kind, List<JsonObject> rows) {

@@ -42,6 +42,13 @@ Staff = permission vanilla niveau 2 (OP) **ou** admin de Citizen Admin s'il est 
     - **Pyromancie, Luminomancie, Hématomancie** (`manual_groups`) : le responsable ajoute les joueurs avec leur **pseudo Discord** (ou mention, identifiant, voire pseudo Minecraft) ; les comptes Minecraft liés (PC et console) sont retrouvés via la whitelist Discord et `/pseudo`.
     - Les pseudos Discord viennent de la liste des membres du serveur Discord, lue toutes les 30 minutes avec le bot déjà configuré dans Citizen Discord (aucun réglage supplémentaire, rien n'est modifié sur Discord).
   - **Bouton « Absence »** (joueurs inactifs, dans « À contacter », « Factions » et « Toutes les absences ») : ouvre sur Discord un ticket privé dans la catégorie « Absences non justifiées » (créée au besoin) avec le joueur mentionné et un message lui demandant de justifier son absence. Le ticket est un salon privé entre le joueur et le staff (administrateurs du Discord). Le panel affiche ensuite « Ticket ouvert » (lien direct) et un bouton « Fermer » qui supprime le salon. Aucun rôle n'est utilisé, créé ni modifié. Le bot de Citizen Discord doit avoir la permission « Gérer les salons ».
+  - **Absences justifiées (grade Discord « Absent »)** :
+    - le staff clique sur « 🕊 Justifiée » (date de retour et motif facultatifs) : le grade **Absent** est donné au joueur sur Discord ; un grade donné à la main sur Discord est aussi repris (lecture des membres toutes les 5 minutes) ;
+    - le joueur disparaît de « À contacter » et apparaît avec la mention « Absent justifié » (aussi dans Factions et Toutes les absences) ;
+    - au bout de `absence_check_days` jours (14 par défaut) ou une fois la date de retour passée, le panel affiche « À vérifier » : bouton « Vérifié » (nouvelle date de retour possible) ou « Retirer » ;
+    - le salon **#je-ne-suis-plus-absent** (créé automatiquement, visible seulement par le grade Absent) contient un message avec ✅ : quand le joueur clique, son grade Absent est retiré dans les 30 secondes ;
+    - tant qu'il a le grade, le joueur ne peut pas se connecter au serveur Minecraft : un message lui demande d'aller dans ce salon (`absent_blocks_login`).
+    - Seul le grade « Absent » est créé, donné ou retiré : aucun autre rôle n'est touché. Le bot de Citizen Discord doit avoir la permission « Gérer les rôles », et son propre rôle doit être au-dessus du grade Absent.
   - **Toutes les absences** : statut de chaque joueur (actif / peu actif / absent depuis plusieurs jours / inactif / jamais connecté), fiche complète avec l'historique des sessions, présents de chaque journée.
 
 Seuls les joueurs **actuellement whitelistés** apparaissent dans les listes (classements, recherche, absences, contacts) : un joueur retiré de la whitelist disparaît du site, ses données restent conservées et reviennent s'il est de nouveau autorisé. Les totaux historiques du serveur (morts, blocs, fréquentation) gardent tout le monde.
@@ -86,6 +93,10 @@ Les données privées (connexions, absences, sessions) ne sont jamais montrées 
 | `contact_message` | message type | message proposé au staff (`{pseudo}`, `{jours}`) |
 | `absence_category` | Absences non justifiées | catégorie Discord des tickets d'absence |
 | `absence_message` | message type | message du ticket (`{mention}`, `{pseudo}`, `{jours}`, `{derniere}`) |
+| `absent_role_name` | Absent | grade Discord des absences justifiées |
+| `absent_return_channel` | je-ne-suis-plus-absent | salon où le joueur signale son retour |
+| `absence_check_days` | 14 | délai avant de demander de vérifier la date de retour |
+| `absent_blocks_login` | true | empêche la connexion des joueurs ayant le grade Absent |
 | `manual_groups` | Pyromancie, Luminomancie, Hématomancie | groupes remplis à la main dans l'onglet Factions |
 | `calendar_levels` | [1, 3, 6, 10] | seuils de couleur du calendrier |
 | `low_day_max_players` | 2 | « journée avec peu de connexions » |

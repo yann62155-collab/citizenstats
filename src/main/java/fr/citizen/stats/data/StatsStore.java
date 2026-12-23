@@ -136,6 +136,10 @@ public final class StatsStore {
         if (server.contacted == null) server.contacted = new HashMap<>();
         if (server.groups == null) server.groups = new java.util.LinkedHashMap<>();
         if (server.tickets == null) server.tickets = new HashMap<>();
+        if (server.justified == null) server.justified = new HashMap<>();
+        if (server.absentRoleId == null) server.absentRoleId = "";
+        if (server.returnChannelId == null) server.returnChannelId = "";
+        if (server.returnMessageId == null) server.returnMessageId = "";
 
         Map<String, PlayerRecord> loaded = readJson(dir.resolve("players.json"), PLAYERS_TYPE);
         if (loaded != null) {

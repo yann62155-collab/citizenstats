@@ -15,6 +15,12 @@ public final class ServerRecord {
     public java.util.Map<String, java.util.List<GroupMember>> groups = new java.util.LinkedHashMap<>();
     /** Tickets d'absence ouverts : identifiant Discord du joueur → salon. */
     public java.util.Map<String, TicketInfo> tickets = new java.util.HashMap<>();
+    /** Absences justifiées (grade « Absent ») : identifiant Discord → absence. */
+    public java.util.Map<String, JustifiedAbsence> justified = new java.util.HashMap<>();
+    /** Grade « Absent » et salon « je ne suis plus absent » créés ou retrouvés sur Discord. */
+    public String absentRoleId = "";
+    public String returnChannelId = "";
+    public String returnMessageId = "";
 
     public ServerRecord() { }
 }

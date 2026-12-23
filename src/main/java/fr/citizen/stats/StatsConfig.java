@@ -69,6 +69,16 @@ public final class StatsConfig {
     /** Message posté dans le ticket ({mention}, {pseudo}, {jours}, {derniere}). */
     public String absence_message = "{mention} Bonjour {pseudo}, nous ne t'avons pas vu sur Citizen depuis **{jours} jours** (dernière connexion : {derniere}). Merci d'expliquer ici la raison de ton absence. Sans réponse de ta part, ton absence sera considérée comme non justifiée.";
 
+    // --- Absences justifiées (grade Discord) ---
+    /** Nom du grade Discord des absences justifiées (créé s'il n'existe pas). C'est le seul rôle que le mod touche. */
+    public String absent_role_name = "Absent";
+    /** Salon où le joueur clique pour signaler son retour (créé s'il n'existe pas, visible seulement par le grade Absent). */
+    public String absent_return_channel = "je-ne-suis-plus-absent";
+    /** Après ce nombre de jours, le panel demande au staff de vérifier la date de retour. */
+    public int absence_check_days = 14;
+    /** Empêche un joueur ayant le grade Absent de se connecter au serveur Minecraft. */
+    public boolean absent_blocks_login = true;
+
     // --- Calendrier et rapports ---
     /** Joueurs uniques pour : rouge, orange, vert clair, vert foncé. */
     public List<Integer> calendar_levels = new ArrayList<>(List.of(1, 3, 6, 10));
@@ -98,6 +108,9 @@ public final class StatsConfig {
         if (cfg.manual_groups == null) cfg.manual_groups = new ArrayList<>();
         if (cfg.absence_category == null || cfg.absence_category.isBlank()) cfg.absence_category = "Absences non justifiées";
         if (cfg.absence_message == null) cfg.absence_message = "";
+        if (cfg.absent_role_name == null || cfg.absent_role_name.isBlank()) cfg.absent_role_name = "Absent";
+        if (cfg.absent_return_channel == null || cfg.absent_return_channel.isBlank()) cfg.absent_return_channel = "je-ne-suis-plus-absent";
+        if (cfg.absence_check_days < 1) cfg.absence_check_days = 14;
         if (cfg.staff_password == null || cfg.staff_password.isBlank()) {
             cfg.staff_password = randomPassword();
             CitizenStats.LOGGER.info("Citizen Stats : mot de passe staff du site généré dans config/citizenstats.json");
