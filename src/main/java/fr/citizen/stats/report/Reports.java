@@ -925,12 +925,20 @@ public final class Reports {
             long days = e.get("days").getAsLong();
             e.addProperty("message", cfg.contact_message.replace("{pseudo}", name).replace("{jours}", days >= 0 ? String.valueOf(days) : "plusieurs"));
         }
+        // Un ticket d'absence est déjà ouvert : le joueur n'est plus proposé à contacter, il passe dans « Tickets ouverts ».
+        JsonArray withTicket = new JsonArray();
+        rows.removeIf(e -> {
+            if (!e.has("ticketUrl")) return false;
+            withTicket.add(e);
+            return true;
+        });
         rows.sort(Comparator.<JsonObject>comparingInt(e -> e.has("contactedAt") ? 1 : 0)
                 .thenComparing(Comparator.<JsonObject>comparingLong(e -> e.get("days").getAsLong()).reversed()));
         rows.forEach(arr::add);
         JsonObject o = new JsonObject();
         o.add("players", arr);
         o.add("justified", justifiedList());
+        o.add("tickets", withTicket);
         o.addProperty("checkDays", cfg.absence_check_days);
         o.addProperty("threshold", min);
         o.addProperty("withDiscord", withDiscord);

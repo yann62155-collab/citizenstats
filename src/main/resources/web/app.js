@@ -651,6 +651,13 @@ async function staffContacts() {
       <td>${j.needsCheck ? `<span class="badge inactif">À vérifier</span>` : `<span class="badge justifie">OK</span>`}</td>
       <td><button class="small ok" data-justify="${esc(j.name)}" data-discord="${esc(j.discordId)}" data-action="verifie" data-date="${esc(j.returnDate || "")}">✔ Vérifié</button>
           <button class="small ghost" data-justify="${esc(j.name)}" data-discord="${esc(j.discordId)}" data-action="retirer">Retirer</button></td></tr>`).join("");
+  const tk = o.tickets || [];
+  const trows = tk.map(t => `<tr class="${t.uuid ? "click" : ""}"${t.uuid ? ` data-href="#/staff/joueur/${esc(t.uuid)}"` : ""}>
+      <td><b>${esc(t.name)}</b></td><td>${t.discordName ? esc(t.discordName) : "—"}</td>
+      <td class="n">${t.days >= 0 ? t.days + " j" : "—"}</td><td>${when(t.ticketAt)}</td>
+      <td>${absenceBtn(t)} ${justifyBtn(t)}</td></tr>`).join("");
+  const ticketBlock = tk.length ? parch(`🎫 Tickets d'absence ouverts (${tk.length})`, `<p class="muted">Un ticket est déjà ouvert avec ces joueurs sur Discord : ils ne sont plus proposés à contacter. Ferme le ticket une fois la raison connue (ou passe le joueur en absence justifiée).</p>
+      <div class="scroll"><table><thead><tr><th>Joueur</th><th>Discord</th><th class="n">Absent depuis</th><th>Ticket ouvert le</th><th></th></tr></thead><tbody>${trows}</tbody></table></div>`) : "";
   const justBlock = parch(`🕊 Absences justifiées (${just.length})`, just.length
     ? `<p class="muted">Ces joueurs ont le grade Absent sur Discord : ils ne sont pas proposés « à contacter » et ne peuvent pas se connecter. Ils retirent eux-mêmes leur absence dans le salon de retour en cliquant sur ✅. Au bout de ${o.checkDays} jours (ou après la date de retour prévue), le panel demande de vérifier la date de retour.</p>
        <div class="scroll"><table><thead><tr><th>Joueur</th><th>Discord</th><th>Depuis</th><th>Retour prévu</th><th>Motif</th><th>Suivi</th><th></th></tr></thead><tbody>${jrows}</tbody></table></div>`
@@ -658,10 +665,12 @@ async function staffContacts() {
   return `<div class="hero">
       ${kpi("☎", "À contacter", num(todo.length), `absents depuis ${o.threshold} jours ou plus`, todo.length ? "alert" : "")}
       ${kpi("🕊", "Absences justifiées", num(just.length), toCheck ? `${toCheck} à vérifier` : "aucune à vérifier", toCheck ? "alert" : "")}
+      ${kpi("🎫", "Tickets ouverts", num(tk.length))}
       ${kpi("✔", "Déjà contactés", num(o.contacted))}
       ${kpi("☁", "Avec un compte Discord", num(o.withDiscord), `sur ${num(all.length)} joueurs listés`)}
       ${kpi("✚", "Jamais connectés", num(never), "whitelistés mais jamais venus")}
     </div>
+    ${ticketBlock}
     ${justBlock}
     <p class="note">${filterNote} Ces propositions sont informatives : rien n'est envoyé automatiquement. « Contacté » disparaît dès que le joueur revient.</p>` +
     parch("Joueurs inactifs à contacter", `<div class="chips">
