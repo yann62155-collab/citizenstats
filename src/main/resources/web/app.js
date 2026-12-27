@@ -700,7 +700,7 @@ async function staffFactions(selected) {
       ${sel.kind === "manuel" ? `<td><button class="small ghost" data-remove="${esc(m.key)}" data-name="${esc(m.name)}">Retirer</button></td>` : ""}
     </tr>`).join("");
   const addForm = sel.kind === "manuel" ? `<form id="gadd" class="chips"><input id="gval" class="search" placeholder="Pseudo Discord (ou pseudo Minecraft)" autocomplete="off"><button class="ok">✚ Ajouter à ${esc(sel.name)}</button><span id="gmsg" class="muted"></span></form>
-      ${o.discordMembers ? `<p class="muted">${o.discordMembers} membres Discord connus (liste mise à jour toutes les 30 minutes). On peut aussi coller une mention ou un identifiant Discord.</p>` : `<p class="muted">Liste des membres Discord indisponible${o.discordError ? " (" + esc(o.discordError) + ")" : ""} : ajoute les joueurs par leur pseudo Minecraft en attendant.</p>`}` : "";
+      ${o.discordMembers ? `<p class="muted">${o.discordMembers} membres Discord ${o.discordPartial ? "vérifiés un par un (active « Server Members Intent » sur le bot pour la liste complète)" : "connus"} — mise à jour toutes les 5 minutes. On peut aussi coller une mention ou un identifiant Discord.</p>` : `<p class="muted">Liste des membres Discord indisponible${o.discordError ? " (" + esc(o.discordError) + ")" : ""} : ajoute les joueurs par leur pseudo Minecraft en attendant.</p>`}` : "";
   setTimeout(() => {
     bindCopy();
     const cb = document.getElementById("finact");

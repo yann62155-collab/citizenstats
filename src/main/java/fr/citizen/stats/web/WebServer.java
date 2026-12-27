@@ -450,9 +450,10 @@ public final class WebServer {
             return;
         }
         JsonObject out;
+        String searched = action.equals("retirer") ? null : reports.searchDiscord(value);
         store.lock.writeLock().lock();
         try {
-            out = action.equals("retirer") ? reports.removeFromGroup(group, value) : reports.addToGroup(group, value);
+            out = action.equals("retirer") ? reports.removeFromGroup(group, value) : reports.addToGroup(group, value, searched);
         } finally {
             store.lock.writeLock().unlock();
         }

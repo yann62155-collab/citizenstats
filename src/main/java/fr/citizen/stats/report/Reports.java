@@ -56,7 +56,7 @@ public final class Reports {
      * a été lue avec succès, pour ne jamais masquer tout le monde si Discord ne répond pas.
      */
     private boolean leftDiscord(String discordId) {
-        return discordId != null && !discordId.isEmpty() && directory.loaded() && directory.member(discordId) == null;
+        return discordId != null && !discordId.isEmpty() && directory.loaded() && directory.checked(discordId) && directory.member(discordId) == null;
     }
 
     /** Joueurs whitelistés dont le compte Discord a quitté le serveur Discord (staff). */
@@ -1209,16 +1209,24 @@ public final class Reports {
         o.addProperty("threshold", StatsConfig.get().contact_after_days);
         o.addProperty("discordMembers", directory.size());
         o.addProperty("discordError", directory.lastError());
+        o.addProperty("discordPartial", directory.partial());
         return o;
     }
 
     /** Sous verrou en écriture. */
-    public JsonObject addToGroup(String group, String value) {
+    /** Hors verrou : recherche du pseudo Discord directement auprès de Discord quand la liste complète n'est pas disponible. */
+    public String searchDiscord(String value) {
+        if (directory.findId(value) != null || !directory.partial()) return null;
+        return directory.searchId(value);
+    }
+
+    public JsonObject addToGroup(String group, String value, String searchedId) {
         List<GroupMember> list = store.server.groups.computeIfAbsent(group, k -> new ArrayList<>());
         GroupMember gm = new GroupMember();
         gm.label = value;
         gm.addedAt = System.currentTimeMillis();
         String id = directory.findId(value);
+        if (id == null && searchedId != null && findRecord(value) == null && whitelist.discordOf(value) == null) id = searchedId;
         String msg;
         if (id != null) {
             gm.discordId = id;

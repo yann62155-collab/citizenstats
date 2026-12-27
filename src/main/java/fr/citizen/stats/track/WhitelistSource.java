@@ -84,6 +84,9 @@ public final class WhitelistSource {
 
     public Entry entryOf(PlayerRecord p) { return p.name.isEmpty() ? null : allowed.get(norm(p.name)); }
 
+    /** Tous les comptes Discord liés à un pseudo (whitelist Discord et /pseudo). */
+    public java.util.Set<String> allDiscordIds() { return new java.util.HashSet<>(discordByName.values()); }
+
     /** Pseudos Minecraft (PC, console) liés à un compte Discord. */
     public java.util.List<String> namesOf(String discordId) { return discordId == null ? java.util.List.of() : namesByDiscord.getOrDefault(discordId, java.util.List.of()); }
 

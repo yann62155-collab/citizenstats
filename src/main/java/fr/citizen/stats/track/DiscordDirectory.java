@@ -49,7 +49,9 @@ public final class DiscordDirectory {
     public java.util.Collection<Member> members() { return byId.values(); }
 
     /** Vrai si la dernière lecture de la liste des membres a réussi. */
-    public boolean loaded() { return !byId.isEmpty() && lastError.isEmpty(); }
+    public boolean loaded() { return loadedOnce && lastError.isEmpty(); }
+
+    private volatile boolean loadedOnce;
 
     public String lastError() { return lastError; }
 
@@ -91,7 +93,7 @@ public final class DiscordDirectory {
         String[] c = credentials();
         if (c == null) throw new DiscordException(0, "Bot Discord non configuré dans Citizen Discord");
         try {
-            for (int attempt = 0; attempt < 3; attempt++) {
+            for (int attempt = 0; attempt < 6; attempt++) {
                 HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(API + path))
                         .header("Authorization", "Bot " + c[0])
                         .header("User-Agent", "DiscordBot (https://github.com/yann62155-collab, 1.0) CitizenStats")
@@ -101,7 +103,7 @@ public final class DiscordDirectory {
                 else b.method(method, HttpRequest.BodyPublishers.noBody());
                 HttpResponse<String> res = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (res.statusCode() == 429) {
-                    Thread.sleep(2500);
+                    Thread.sleep(retryAfter(res));
                     continue;
                 }
                 if (res.statusCode() >= 300) throw new DiscordException(res.statusCode(), res.body());
@@ -115,6 +117,101 @@ public final class DiscordDirectory {
             throw new DiscordException(0, "interrompu");
         } catch (Exception e) {
             throw new DiscordException(0, "connexion à Discord impossible");
+        }
+    }
+
+    /** Attente demandée par Discord après une limite de requêtes (retry_after en secondes). */
+    private static long retryAfter(HttpResponse<String> res) {
+        try {
+            double s = JsonParser.parseString(res.body()).getAsJsonObject().get("retry_after").getAsDouble();
+            return Math.min(30_000L, (long) (s * 1000) + 150);
+        } catch (Exception e) {
+            return 2500;
+        }
+    }
+
+    /** Comptes Discord à vérifier un par un quand la liste complète des membres est refusée. */
+    private volatile java.util.function.Supplier<java.util.Collection<String>> knownIds = java.util.List::of;
+    private volatile boolean partial;
+
+    public void setKnownIds(java.util.function.Supplier<java.util.Collection<String>> s) { knownIds = s; }
+
+    /** Vrai si la liste vient de la vérification joueur par joueur (option « Server Members Intent » absente). */
+    public boolean partial() { return partial; }
+
+    private volatile java.util.Set<String> checkedIds = java.util.Set.of();
+
+    /** Vrai si ce compte a été vérifié à la dernière lecture (toujours vrai avec la liste complète). */
+    public boolean checked(String id) { return !partial || checkedIds.contains(id); }
+
+    private static Member parseMember(JsonObject m) {
+        JsonObject u = m.getAsJsonObject("user");
+        if (u == null) return null;
+        java.util.Set<String> roles = new java.util.HashSet<>();
+        if (m.has("roles") && m.get("roles").isJsonArray()) for (JsonElement r : m.getAsJsonArray("roles")) roles.add(r.getAsString());
+        return new Member(str(u, "id"), str(u, "username"), str(u, "global_name"), str(m, "nick"), java.util.Set.copyOf(roles));
+    }
+
+    /**
+     * Sans l'option « Server Members Intent », Discord refuse la liste complète mais accepte de vérifier
+     * un membre précis : chaque compte lié est vérifié (404 = n'est plus sur le serveur Discord).
+     */
+    private boolean refreshOneByOne(String guild, Map<String, Member> ids, Map<String, String> names) {
+        java.util.Collection<String> todo;
+        try {
+            todo = new java.util.LinkedHashSet<>(knownIds.get());
+        } catch (Exception e) {
+            todo = java.util.List.of();
+        }
+        if (todo.isEmpty()) return false;
+        java.util.Set<String> done = new java.util.HashSet<>();
+        for (String id : todo) {
+            if (id == null || !id.matches("\\d{15,21}")) continue;
+            try {
+                JsonElement el = rest("GET", "/guilds/" + guild + "/members/" + id, null);
+                done.add(id);
+                Member mem = el == null ? null : parseMember(el.getAsJsonObject());
+                if (mem == null) continue;
+                ids.put(mem.id(), mem);
+                for (String n : new String[]{mem.username(), mem.globalName(), mem.nick()}) {
+                    if (n != null && !n.isBlank()) names.putIfAbsent(n.trim().toLowerCase(Locale.ROOT), mem.id());
+                }
+                Thread.sleep(150);
+            } catch (DiscordException e) {
+                if (e.status == 404) {
+                    done.add(id);
+                    continue;
+                }
+                lastError = "vérification des membres Discord impossible (code " + e.status + ")";
+                CitizenStats.LOGGER.warn("Citizen Stats : vérification des membres Discord impossible (code {})", e.status);
+                return false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        checkedIds = java.util.Set.copyOf(done);
+        return true;
+    }
+
+    /** Recherche d'un membre par pseudo directement auprès de Discord (pour l'ajout dans un groupe). */
+    public String searchId(String query) {
+        String[] c = credentials();
+        if (c == null || query == null || query.isBlank()) return null;
+        try {
+            String q = java.net.URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
+            JsonElement el = rest("GET", "/guilds/" + c[1] + "/members/search?limit=10&query=" + q, null);
+            if (el == null || !el.isJsonArray()) return null;
+            String lower = query.trim().toLowerCase(Locale.ROOT), first = null;
+            for (JsonElement e : el.getAsJsonArray()) {
+                Member m = parseMember(e.getAsJsonObject());
+                if (m == null) continue;
+                if (first == null) first = m.id();
+                for (String n : new String[]{m.username(), m.globalName(), m.nick()}) if (n != null && n.equalsIgnoreCase(lower)) return m.id();
+            }
+            return first;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -152,6 +249,10 @@ public final class DiscordDirectory {
                     page--;
                     continue;
                 }
+                if (res.statusCode() == 403) {
+                    ids.clear();
+                    break;
+                }
                 if (res.statusCode() != 200) {
                     lastError = "Discord a répondu " + res.statusCode();
                     CitizenStats.LOGGER.warn("Citizen Stats : liste des membres Discord indisponible (code {})", res.statusCode());
@@ -182,10 +283,23 @@ public final class DiscordDirectory {
             CitizenStats.LOGGER.warn("Citizen Stats : liste des membres Discord indisponible ({})", e.getMessage());
             return;
         }
+        boolean onlyBots = ids.isEmpty();
+        if (onlyBots) {
+            // Liste complète refusée ou vide : option « Server Members Intent » désactivée sur le bot.
+            if (!refreshOneByOne(guild, ids, names)) {
+                if (lastError.isEmpty()) lastError = "liste des membres refusée par Discord";
+                return;
+            }
+            if (!partial) CitizenStats.LOGGER.info("Citizen Stats : liste complète des membres Discord refusée, vérification joueur par joueur (activer « Server Members Intent » sur le bot pour la liste complète)");
+            partial = true;
+        } else {
+            partial = false;
+        }
         byId = Map.copyOf(ids);
         idByName = Map.copyOf(names);
         lastError = "";
-        CitizenStats.LOGGER.info("Citizen Stats : {} membre(s) Discord chargés", ids.size());
+        loadedOnce = true;
+        CitizenStats.LOGGER.info("Citizen Stats : {} membre(s) Discord {}", ids.size(), partial ? "vérifiés un par un" : "chargés");
     }
 
     private static String str(JsonObject o, String k) {

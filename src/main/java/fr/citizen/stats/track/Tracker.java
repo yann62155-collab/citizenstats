@@ -63,6 +63,18 @@ public final class Tracker {
         this.vanilla = vanilla;
         this.factions = new FactionSource(server.getWorldPath(LevelResource.ROOT));
         this.absences = new AbsenceManager(store, directory);
+        directory.setKnownIds(() -> {
+            java.util.Set<String> ids = whitelist.allDiscordIds();
+            store.lock.readLock().lock();
+            try {
+                ids.addAll(store.server.justified.keySet());
+                ids.addAll(store.server.tickets.keySet());
+                store.server.groups.values().forEach(l -> l.forEach(g -> { if (!g.discordId.isEmpty()) ids.add(g.discordId); }));
+            } finally {
+                store.lock.readLock().unlock();
+            }
+            return ids;
+        });
     }
 
     public StatsStore store() { return store; }
