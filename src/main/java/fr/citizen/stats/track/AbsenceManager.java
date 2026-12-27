@@ -295,7 +295,8 @@ public final class AbsenceManager {
                 changed = true;
             }
             // Grade retiré à la main sur Discord (on laisse 10 minutes aux absences toutes récentes, la liste lue pouvant dater d'avant).
-            changed |= store.server.justified.values().removeIf(a -> discord.member(a.discordId) != null && !withRole.contains(a.discordId)
+            // Ou membre parti du serveur Discord : son absence justifiée n'a plus lieu d'être.
+            changed |= store.server.justified.values().removeIf(a -> !withRole.contains(a.discordId)
                     && now - Math.max(a.since, a.lastCheck) > 10 * 60_000L);
         } finally {
             store.lock.writeLock().unlock();

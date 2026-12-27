@@ -49,7 +49,36 @@ public final class Reports {
     }
 
     /** Joueur affiché sur le site : toujours whitelisté (les joueurs retirés de la whitelist disparaissent des listes). */
-    public boolean listed(PlayerRecord p) { return whitelist.isWhitelisted(p); }
+    public boolean listed(PlayerRecord p) { return whitelist.isWhitelisted(p) && !leftDiscord(whitelist.discordOf(p.name)); }
+
+    /**
+     * Le compte Discord lié n'est plus membre du serveur Discord. Décidé seulement quand la liste des membres
+     * a été lue avec succès, pour ne jamais masquer tout le monde si Discord ne répond pas.
+     */
+    private boolean leftDiscord(String discordId) {
+        return discordId != null && !discordId.isEmpty() && directory.loaded() && directory.member(discordId) == null;
+    }
+
+    /** Joueurs whitelistés dont le compte Discord a quitté le serveur Discord (staff). */
+    public JsonArray leftDiscordList() {
+        JsonArray arr = new JsonArray();
+        if (!directory.loaded()) return arr;
+        List<PlayerRecord> list = new ArrayList<>();
+        for (PlayerRecord p : store.players()) {
+            if (whitelist.isWhitelisted(p) && leftDiscord(whitelist.discordOf(p.name))) list.add(p);
+        }
+        list.sort(Comparator.comparing(p -> p.name.toLowerCase()));
+        for (PlayerRecord p : list) {
+            JsonObject e = new JsonObject();
+            e.addProperty("name", p.name);
+            e.addProperty("uuid", p.uuid);
+            e.addProperty("discordId", whitelist.discordOf(p.name));
+            e.addProperty("lastSeen", p.lastSeen);
+            e.addProperty("online", p.online);
+            arr.add(e);
+        }
+        return arr;
+    }
 
     private List<PlayerRecord> members() {
         List<PlayerRecord> out = new ArrayList<>();
@@ -833,6 +862,8 @@ public final class Reports {
         o.add("players", arr);
         o.addProperty("whitelistSource", whitelist.sourceLabel());
         o.addProperty("filtering", whitelist.filtering());
+        o.add("leftDiscord", leftDiscordList());
+        o.addProperty("discordLoaded", directory.loaded());
         JsonObject c = new JsonObject();
         for (Activity.Status s : Activity.Status.values()) c.addProperty(s.label, counts.getOrDefault(s.label, 0));
         c.addProperty("Absent justifié", counts.getOrDefault("Absent justifié", 0));
@@ -846,7 +877,11 @@ public final class Reports {
         for (PlayerRecord p : store.players()) if (!p.name.isEmpty()) known.add(whitelist.norm(p.name));
         List<WhitelistSource.Entry> out = new ArrayList<>();
         if (!whitelist.filtering()) return out;
-        for (WhitelistSource.Entry w : whitelist.entries()) if (!known.contains(whitelist.norm(w.pseudo()))) out.add(w);
+        for (WhitelistSource.Entry w : whitelist.entries()) {
+            if (known.contains(whitelist.norm(w.pseudo()))) continue;
+            if (leftDiscord(w.discordId() != null ? w.discordId() : whitelist.discordOf(w.pseudo()))) continue;
+            out.add(w);
+        }
         return out;
     }
 
@@ -1086,6 +1121,7 @@ public final class Reports {
             }
             if (p == null) p = findRecord(j.name);
             if (p != null && !listed(p)) continue;
+            if (leftDiscord(j.discordId)) continue;
             e.addProperty("name", p != null ? p.name : j.name);
             if (p != null) {
                 e.addProperty("uuid", p.uuid);
@@ -1158,6 +1194,7 @@ public final class Reports {
                     if (c != null && (p == null || c.online || (!p.online && c.lastSeen > p.lastSeen))) p = c;
                 }
                 if (p != null && !listed(p)) continue;
+                if (p == null && leftDiscord(gm.discordId)) continue;
                 String label = !names.isEmpty() ? names.get(0) : gm.label;
                 JsonObject r = memberRow(p, label, gm.discordId.isEmpty() ? null : gm.discordId);
                 r.addProperty("key", gm.discordId.isEmpty() ? "mc:" + gm.minecraft : gm.discordId);

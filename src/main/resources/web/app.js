@@ -747,8 +747,15 @@ async function staffAbsences() {
     bindCopy();
     app.querySelectorAll(".chip[data-f]").forEach(c => c.onclick = () => { staffFilter = staffFilter === c.dataset.f ? "" : c.dataset.f; route(); });
   });
+  const gone = o.leftDiscord || [];
+  const goneRows = gone.map(g => `<tr class="click" data-href="#/staff/joueur/${esc(g.uuid)}"><td><b>${esc(g.name)}</b></td><td><span class="muted">${esc(g.discordId)}</span></td><td>${g.online ? "en jeu" : when(g.lastSeen)}</td></tr>`).join("");
+  const goneBlock = parch(`🚪 Ont quitté le Discord (${gone.length})`, !o.discordLoaded
+    ? `<p class="muted">Liste des membres Discord pas encore chargée : la détection reprendra à la prochaine lecture (toutes les 5 minutes).</p>`
+    : gone.length ? `<p class="muted">Ces joueurs sont encore dans la whitelist Minecraft, mais leur compte Discord n'est plus sur le serveur Discord. Ils sont retirés des listes (à contacter, factions, mancies, classements) et réapparaissent automatiquement s'ils reviennent sur le Discord.</p>
+      <div class="scroll"><table><thead><tr><th>Joueur</th><th>Compte Discord</th><th>Dernière activité</th></tr></thead><tbody>${goneRows}</tbody></table></div>`
+    : `<p class="muted">Aucun joueur whitelisté n'a quitté le Discord.</p>`);
   return `<p class="note">Statuts calculés automatiquement, à titre informatif : aucune sanction n'est appliquée. Whitelist suivie : ${esc(o.whitelistSource)} ; les joueurs qui n'y sont plus sont retirés de la liste. * = dernière connexion retrouvée dans les fichiers Minecraft.</p>` +
-    parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th><th>Absence</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    parch("Joueurs de la whitelist", `<div class="chips">${chips}</div><div class="scroll"><table><thead><tr><th>Joueur</th><th>Statut</th><th>Dernière activité</th><th class="n">Écoulé</th><th class="n">Jours abs.</th><th class="n">Actifs 7 j</th><th class="n">Actifs 30 j</th><th class="n">Inactifs 30 j</th><th class="n">Moy./sem.</th><th class="n">Moy./mois</th><th>Discord</th><th>Absence</th></tr></thead><tbody>${rows}</tbody></table></div>`) + goneBlock;
 }
 function cssOf(label) {
   return ({ "Actif": "actif", "Peu actif": "peu", "Absent depuis plusieurs jours": "absent", "Inactif": "inactif", "Absent justifié": "justifie" })[label] || "jamais";
